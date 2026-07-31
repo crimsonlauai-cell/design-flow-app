@@ -1,0 +1,342 @@
+# Design Flow 使用者手冊
+
+入則生命週期與 SLA 管理平台。由內部草圖，經顧問，去到當局批准，同時自動產出隨行嘅
+ISO 9001 審核文件。
+
+---
+
+## 目錄
+
+1. [快速入門](#1-快速入門)
+2. [核心概念](#2-核心概念)
+3. [角色與權限](#3-角色與權限)
+4. [Dashboard](#4-dashboard)
+5. [Project 頁](#5-project-頁)
+6. [Submission 工作區：三個 Stage](#6-submission-工作區三個-stage)
+7. [SLA 與法定期限](#7-sla-與法定期限)
+8. [Outgoing Register](#8-outgoing-register)
+9. [Approval Register](#9-approval-register)
+10. [ISO 9001 審核文件](#10-iso-9001-審核文件)
+11. [用 AI 讀入嚟嘅文件](#11-用-ai-讀入嚟嘅文件)
+12. [列印](#12-列印)
+13. [編輯、刪除與 Cleanup Queue](#13-編輯刪除與-cleanup-queue)
+14. [常見問題](#14-常見問題)
+
+---
+
+## 1. 快速入門
+
+開網址就用得，唔使登入、唔使裝任何嘢。
+
+一條 submission 由頭行到尾嘅最短路徑：
+
+1. **Dashboard** → 撳項目 **View**
+2. **Add Package** → 揀 scope of works（Foundation / Pile Cap / ELS…）
+3. **Add Submission** → 揀 submission 號數同 attempt，填三個目標日期
+4. 入到 submission 工作區，由 **Stage 1** 順住做落去
+5. 每個 Stage 做完撳 **Complete Stage** 並填日期，下一個 Stage 先會解鎖
+6. Stage 3 記錄當局結果 → submission 完結
+
+> **最重要嘅一條規則：揀咗檔案唔等於儲存咗。**
+> 任何上傳都要撳 **Save** 先會真正寫入。撳 Save 之前，個檔案只係「staged」，
+> 揀錯咗直接移除，唔會留低任何痕跡。
+
+---
+
+## 2. 核心概念
+
+呢幾個詞喺成個系統入面意思固定，唔好混淆。
+
+| 詞 | 意思 |
+|---|---|
+| **Project** | 一份工程合約，有自己嘅項目編號、客戶同地盤。最外層容器。 |
+| **Package** | Project 入面一個 scope of works（Foundation、Pile Cap、ELS、Hoarding…）。**Package 永遠唔會「完成」**，佢一直裝住一次又一次嘅 submission。 |
+| **Submission** | 一輪設計文件行足三個 Stage。以佢喺法定序列嘅位置命名（1st Submission、5th Amendment）。法定期限同當局結果都係跟住佢。 |
+| **Attempt** | 同一個號碼嘅重試。號碼**只有喺獲批之後先會遞增**，所以被拒或撤回之後，下一次係同一個號碼嘅「5th Amendment (2nd attempt)」。 |
+| **Outcome** | 當局嘅決定：Approval、Disapproval、Withdraw、Withdraw and Resubmit。 |
+| **Approved** | 當局批准咗。**唯一**一個令下一次 submission 攞到新號碼嘅結果。 |
+| **Concluded** | Submission 到咗終局，法定時鐘停止。**Concluded 唔等於 Approved** —— 被拒同撤回一樣係 concluded。 |
+| **Version** | 一次上傳嘅版本（`D0`、`SD1`、`R1`、`F1`）。編號永不重覆、永不倒退，就算刪咗嘢都唔會。 |
+| **Revision** | 單張圖自己 title block 上面嗰個字母（A、B、C）。屬於嗰張圖，唔屬於 submission，係抄返落嚟而唔係計出嚟。 |
+| **Issue** | Register 入面一個「發出事件」，即係一個直行（`F1`、`E1`、`R1`）。**同文件嘅 Version 係兩回事**，就算兩者都寫住 `R1`。 |
+| **Record** | 記錄流入面一條不可變嘅紀錄 —— 上傳、留言、回覆、完成、結果。 |
+
+### Submission 號碼點運作
+
+號碼係**幢樓**同當局之間嘅歷史，唔係我哋做過幾多次。
+
+- 接手其他行家做開嘅工程，我哋第一次 submit 已經可以係「2nd Amendment」。所以個下拉選單唔會假設你由 1st 開始。
+- 5th Amendment 被拒 → 下一次仍然係 5th Amendment，只係 attempt 加一。
+- 5th Amendment 獲批 → 下一次先係 6th Amendment。
+
+系統會幫你：揀一個呢個 package 已經用過嘅號碼，attempt 會自動跳去下一個未用嘅；撞名會紅字提示並鎖住 Create 掣。
+
+---
+
+## 3. 角色與權限
+
+右上角可以切換身份。
+
+| 角色 | 可以做 |
+|---|---|
+| **Design Team** | 全部操作：建立 package / submission、上傳、回覆、改期限（要填原因）、記錄完成日期 |
+| **Internal Reviewer** | 只可以喺 Stage 1 嘅 Internal Review 留言（QS / Tender / Procurement / Site Team） |
+| **Management** | 唯讀，睇 Dashboard |
+| **System Admin** | 全部，另加 Cleanup Queue |
+
+### 誰可以改、誰可以刪
+
+**只有上傳／輸入嗰個人本人，或者 Admin**，先可以 EDIT 或 DELETE 嗰項資料。你改唔到人哋上傳嘅嘢 —— 呢個係刻意設計，因為記錄流係審核用嘅。
+
+---
+
+## 4. Dashboard
+
+四個指標，全部由記錄流即時推導，唔係人手輸入：
+
+- **Active Projects** —— 進行中嘅項目數，下面顯示追蹤緊幾多條 submission
+- **Concluded Submissions** —— 到咗終局嘅 submission 數，下面分開顯示其中幾多條係 approved、幾多條仲行緊
+- **Monthly Throughput** —— 由第一條完結嘅 submission 計起，平均每月完結幾多條
+- **Overdue** —— 超咗法定期限嘅數目
+
+下面係項目卡，顯示完成度、package 數、逾期數。
+
+> 留意 **Concluded ≠ Approved**。一條被拒嘅 submission 一樣算 concluded。想知有幾多真係批咗，睇 Concluded 卡下面嗰行「X approved」。
+
+---
+
+## 5. Project 頁
+
+由上到下：
+
+1. **項目資料** —— 客戶、顧問、合約期，同埋一個開 Google Maps 嘅連結
+2. **Approval Register** —— 見 [第 9 節](#9-approval-register)
+3. **Submission Packages** —— 每個 package 一張卡，入面順序列出佢嘅 submission
+
+每條 submission 顯示三個目標日期、目前 stage、狀態（進行中 / 逾期幾多日 / 最終結果）。撳落去入 submission 工作區。
+
+右上角 **ISO 9001 Audit** 掣入審核文件頁。
+
+### 加 Package
+
+揀 scope of works。揀「Others」要自己填名。
+
+### 加 Submission
+
+- **Submission type** —— 號碼
+- **Attempt** —— 第幾次試同一個號碼
+- **Major Amendment** —— 剔咗會將法定審批期由 1 個月延長到 2 個月
+- **External Designer Engaged** —— 呢次用外判設計師／顧問，填佢個名
+- **三個目標日期** —— Draft、External、Authority，必須順時序，唔啱會鎖住 Create 掣
+
+---
+
+## 6. Submission 工作區：三個 Stage
+
+三個 Stage **必須順住行**。上一個 Stage 未記錄完成日期，下一個會顯示鎖頭。
+
+但**每個 Stage 入面嘅步驟唔係線性** —— 例如 Internal Review 可以同 Submission Design 來回循環幾次，系統唔會阻你。
+
+### Stage 1 — Design Stage（內部）
+
+| 區塊 | 做咩 |
+|---|---|
+| **Incoming Design Materials** | 登記外界收到嘅資料（客戶、顧問、總包、地盤）。要填來源、途徑（Whatsapp / Email / DMS / 專人送遞 / 其他）、收到日期，可以加備註。**呢度係之後 Design Change 頁「點解要做呢次 submission」嘅來源。** |
+| **Draft Design** | 內部草稿，版本 `D0`、`D1`… Report 同 Drawings **分開上傳**。 |
+| **Internal Review** | QS / Tender / Procurement / Site Team 留言，Design Team 回覆。可以不斷循環。 |
+| **Submission Design** | 準備發畀顧問嗰一版，版本 `SD1`、`SD2`… |
+
+完成 Stage 1 = 填「Date sent out to Consultant」。
+
+### Stage 2 — Submission Stage（顧問）
+
+**呢個 Stage 係同顧問打交道，唔係當局。**
+
+| 區塊 | 做咩 |
+|---|---|
+| **Issued to Consultant** | 確認發出 |
+| **External Review** | 顧問 / 總包 / 港鐵 / ICE / 客戶嘅意見同回覆 |
+| **Reviewed Submission** | 收完意見之後修訂嗰一版，版本 `R1`、`R2`… Report 同 Drawings 分開 |
+| **Outgoing Register** | Stage 2 完成時觸發，將今次發出登記入 ISO 9001 Outgoing Register，見 [第 8 節](#8-outgoing-register) |
+
+完成 Stage 2 = 填「Date submitted to Government」。**呢個日期就係法定時鐘嘅起點。**
+
+### Stage 3 — Authority Review Stage（法定）
+
+| 區塊 | 做咩 |
+|---|---|
+| **Submitting Authorities** | 確認邊幾個法定部門喺審緊 |
+| **Statutory Deadline** | 自動計，見 [第 7 節](#7-sla-與法定期限) |
+| **Final Submission** | 交出去嗰一版，版本 `F1`、`F2`… |
+| **Authority Decision** | 記錄結果 |
+
+#### 四個結果
+
+| 結果 | 之後點 |
+|---|---|
+| **Approval** | 上傳批准信同蓋章圖則 → submission 完結，時鐘停 |
+| **Disapproval** | 上傳不批准信 → submission 完結（**但唔係 approved**），時鐘停 |
+| **Withdraw** | 保留相關通訊 → submission 完結，時鐘停 |
+| **Withdraw and Resubmit** | **submission 唔會完結**。撤回後即時重新遞交，同一條 submission 繼續行，法定時鐘重新開始，全部歷史保留。 |
+
+記錄咗 Approval 或 Disapproval 之後，系統會問你要唔要即刻生成 Approval Register 記錄。
+
+---
+
+## 7. SLA 與法定期限
+
+由**交去當局嗰日**起計：
+
+- **1 個月** —— 一般情況
+- **2 個月** —— 1st Submission，或者剔咗 Major Amendment
+
+期限會喺 Stage 3 顯示剩餘日數；過咗期顯示逾期幾多日。**Submission 一到終局（任何結果），倒數即刻停止。**
+
+Design Team 可以改期限，但**必須填原因**，改動會留低審核紀錄。
+
+---
+
+## 8. Outgoing Register
+
+ISO 9001 嘅發出登記表，一個矩陣：**每個 Issue 一個直行，每張圖／報告一橫行，格仔入面係嗰次發出時該圖嘅 Revision。**
+
+- 喺 Stage 2 完成時觸發
+- Issue 編號按 sheet 分開排：Foundation = `F1`、`F2`…，ELS = `E1`…，Pile Cap = `PC1`…，Report = `R1`…
+- **Report 同 Drawings 係兩張獨立嘅表，用獨立嘅剔選同日期。**上傳 drawings 唔會郁到 Report 嗰張，反之亦然
+- **Issue 編號可以撳** —— 直接開返嗰次發出嘅檔案
+
+### 圖則自動讀取
+
+上傳 drawings PDF 之後，系統會用瀏覽器內置嘅 PDF 文字層抽取每張圖嘅圖號、標題同 Revision，自動填入登記表。你可以逐格改。
+
+呢個功能**唔需要任何 AI 模型**，純前端處理，離線都行。
+
+---
+
+## 9. Approval Register
+
+**位置：Project 頁**（喺項目資料同 Submission Packages 之間），**唔喺 ISO 9001 審核文件入面**。
+
+同 Outgoing Register 一樣嘅矩陣邏輯，記錄當局批咗／唔批邊啲圖、當時係邊個 Revision。三個分別：
+
+1. **冇 Report 表** —— 批准係針對圖則同信件
+2. **圖則行上面有兩行固定行**：Approval Letter、Disapproval Letter
+3. **Decision 編號用 `AR-01`、`AR-02`**，刻意同 Register 嘅 Issue 編號（`F1`、`E1`）唔同款，避免混淆
+
+每個有檔案嘅格都有連結：Decision 標題 → 該次嘅批准圖則；信件行嘅剔 → 該封信。
+
+**同一條 submission 只會佔一個直行。** 如果重新生成，系統會先問你要唔要覆蓋，唔會靜靜雞加多個直行。
+
+---
+
+## 10. ISO 9001 審核文件
+
+Project 頁右上角 **ISO 9001 Audit** 入。
+
+### Design Quality Plan
+
+- **Cover** —— 項目資料、scope of works、設計團隊
+- **Scope of Design for Works**
+- **Design Change** —— **每條 submission 一張**，總結「點解要做呢次 submission」
+
+Design Change 頁會自動由 Stage 1 嘅 Incoming Design Materials 填入，並帶三種活連結：incoming 檔案、Register 圖則 issue、Register 計算書 issue。
+
+### Checklist
+
+BD 設計提交檢查表。**只有 Foundation、Pile Cap、ELS 三類先會有**，每條 submission 一張。
+
+同一類別第二次或以後嘅 submission，會**自動抄上一次已填好嗰份**，你只需要改動有變嘅項目。
+
+### 簽署人自動填入
+
+| 位置 | 人 |
+|---|---|
+| Prepared by | 該項目嘅 Design 負責人 |
+| Checked by / Reviewed by | Lau Shing Chi (Crimson) |
+| Approved by | Kin Wing 項目：Wai Hon Man；DrilTech 項目：Lam Hoi Fan (James) |
+
+每份文件都留咗實體簽名位置。
+
+### 淺藍色底 = 可以改
+
+畫面上**淺藍色底色**嘅格子代表可以人手輸入或修改。
+
+---
+
+## 11. 用 AI 讀入嚟嘅文件
+
+Design Quality Plan 嘅 Design Change 頁有個 **Read materials with AI** 掣。
+
+**撳咗先會讀** —— 唔撳嘅話系統唔會自動去攞 incoming material 嘅內容。
+
+按下之後：
+
+1. 逐份 incoming material 抽取文字（PDF、Word `.docx`、Excel `.xlsx`、Outlook `.eml`、CAD `.dxf`）
+2. 交畀本機模型撮要成一句「Description of Change」
+
+**讀唔到嘅格式會明明白白話你知，唔會靜靜雞當空白**：`.zip`、`.rar`、`.7z`、`.msg`、`.dwg` 會列出跳過原因。（`.dwg` 係專有壓縮二進位格式，讀唔到；`.dxf` 就得。）
+
+重複撳唔會產生重複行 —— 每份材料按 ID 對位更新。
+
+### 如果見到黃色「local model not running」
+
+代表接駁唔到本機模型。**文字抽取照樣完成**，只係冇 AI 撮要，你自己打 description 就得。
+
+> **測試版注意**：AI 撮要需要接駁一個模型服務。如果冇配置，呢個功能會顯示上述提示，其餘所有功能不受影響。
+
+---
+
+## 12. 列印
+
+三份文件（Design Quality Plan、Checklist、Outgoing Register）都支援 A4 列印。列印掣喺各自畫面嘅標題列。
+
+已處理好：
+
+- 表格標題喺**每一頁都會重印**
+- 唔會出現瀏覽器自己嘅頁首頁尾（網址、日期）
+- 只保留頁數
+- 畫面上嘅操作元件（掣、提示）唔會印出嚟
+
+用 Chrome 列印，紙張揀 A4。
+
+---
+
+## 13. 編輯、刪除與 Cleanup Queue
+
+### 編輯／刪除
+
+每條紀錄旁邊有 EDIT 同 DELETE。**只有你自己上傳嗰啲先撳得**（Admin 除外）。
+
+### 為咗安全，刪除唔會即時清走檔案
+
+喺網頁刪除一項紀錄，**唔會**即刻刪除後端嘅實體檔案。系統會將佢**標記為待清理（Flag for cleanup）**，放入 **Cleanup Queue**。
+
+Cleanup Queue **只有 System Admin 見到**，由 Admin 覆核之後先真正處理。呢個設計係防止誤刪 —— 一份審核文件冇得「唔小心」消失。
+
+---
+
+## 14. 常見問題
+
+**Q：我上傳嘅嘢去咗邊？**
+測試版每個人嘅資料**只存喺自己部電腦嘅瀏覽器入面**，各自獨立，唔會互相見到，亦唔會影響任何真實資料。放心亂試。
+
+**Q：我清咗瀏覽器資料，啲嘢冇晒。**
+係測試版嘅預期行為。**唔好用無痕模式**（關窗即冇）。
+
+**Q：點解 Stage 2 撳唔到？**
+Stage 1 未記錄完成日期。三個 Stage 必須順住行。
+
+**Q：Submission 完咗但 Dashboard 唔算佢 approved？**
+Concluded 同 Approved 係兩回事。只有 Approval 先算 approved；Disapproval 同 Withdraw 一樣係 concluded 但唔係 approved。
+
+**Q：點解我改唔到同事上傳嗰份文件？**
+刻意嘅。只有上傳者本人或 Admin 可以改。
+
+**Q：Withdraw and Resubmit 之後條 submission 去咗邊？**
+佢冇完結。同一條 submission 繼續行，法定時鐘重新開始，之前 Stage 1/2/3 嘅記錄全部保留。
+
+**Q：Issue 編號 `R1` 同版本 `R1` 係咪同一樣嘢？**
+唔係。Issue 係 Register 入面嘅一個直行（一次發出事件），Version 係一次上傳嘅版本。兩條序列各行各路，撞名純屬巧合。
+
+**Q：我想反映意見。**
+直接同 Crimson 講。
