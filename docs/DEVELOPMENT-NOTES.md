@@ -318,19 +318,35 @@ Dashboard 嘅指標一直寫死 `= 0`，註釋仲寫住「wired to zero」。用
 
 **所以呢邊唔起 auth。** 起咗都係將來被拆走嘅工。
 
-### 方案：build 時唔填 `VITE_GAS_API_URL`
+### 第一版方案：沙盒（後來推翻咗，但機制值得記住）
 
-`src/services/storage/index.js` 見唔到 GAS URL 就自動用 `LocalProvider`（IndexedDB）。後果：
-
-- 每個測試者喺自己瀏覽器有獨立沙盒
-- 掂唔到真實 Drive／Sheet
-- 唔使登入 —— 冇共用後端就冇嘢要保護
-- 身份下拉選單保持免驗證，喺測試期反而係優點（可以切角色試）
+`src/services/storage/index.js` 見唔到 GAS URL 就自動用 `LocalProvider`（IndexedDB）。
+Beta 一開始就係咁部署 —— 每個測試者一個獨立沙盒，掂唔到真實 Drive／Sheet，因為冇共用後端
+所以連 auth 都唔使起。
 
 **機制核心：Cloudflare 喺乾淨容器 build，`.env` 係 gitignored，所以變數自然係空。**
 
-實測驗證（唔係推論）：正常 build 嘅 bundle 入面搵到 `AKfycb…`，beta build 搵唔到；
-dev build 顯示 P4013 有 3 packages / 6 submissions，beta 顯示 0。
+實測驗證過（唔係推論）：正常 build 嘅 bundle 入面搵到 `AKfycb…`，沙盒 build 搵唔到；
+dev build 顯示 P4013 有 3 packages / 6 submissions，沙盒版顯示 0。
+
+### 最終方案：共用真實後端
+
+SCL 喺沙盒版已經上線之後推翻咗上面嘅決定。理由成立：**沙盒模式下每個人各自為政，
+測試唔到協作**（誰改得、誰見到、register 點樣累積），而呢啲正正係要試嘅嘢。
+測試者係公司同事，收完意見佢會人手清走測試內容。
+
+於是 `.env.production` 加返 `VITE_GAS_API_URL` 同 `VITE_DRIVE_ROOT_FOLDER_ID`。
+
+兩個代價，事前明確講咗而佢接受：
+
+1. **GAS URL 會印喺公開 bundle 入面。** 任何有 beta 連結嘅人都攞得到，可以繞過個 app 直接
+   對 Drive 同 Sheet 讀寫。公開 SPA 藏唔到秘密 —— 結構性限制，唔係實作問題。
+2. **測試者共用一個後端**，會互相見到同互相改，出錯即刻落喺真實資料上。
+
+> **緊急回退**：刪走 `.env.production` 嗰兩行再 push，部署即刻變返獨立沙盒。呢個係
+> kill switch。
+
+> 呢一段刻意保留咗被推翻嘅第一版方案，因為交接時 IT 好可能需要同一個沙盒機制去做 staging。
 
 ### 部署
 
@@ -339,8 +355,8 @@ dev build 顯示 P4013 有 3 packages / 6 submissions，beta 顯示 0。
 - `wrangler.jsonc` 宣告一個 assets-only Worker 服務 `./dist`；冇佢 `npx wrangler deploy` 會失敗
 - App 用 HashRouter，所以唔需要 server-side rewrite
 
-> ⚠️ **千祈唔好喺 Cloudflare 加 `VITE_GAS_API_URL`。** 一個變數就會令 beta 站直接寫入真實
-> Drive 同 Sheet。呢個係整套隔離嘅唯一開關。
+> ⚠️ `VITE_GAS_API_URL` 呢個變數就係「沙盒／真實後端」嘅唯一開關。**加咗 = 寫入真實 Drive
+> 同 Sheet**（現時嘅狀態，刻意嘅）；**刪走 = 每個瀏覽器獨立沙盒**。改之前要清楚自己想要邊樣。
 
 ### 一個部署後先發現嘅限制
 
