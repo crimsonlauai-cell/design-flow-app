@@ -4,9 +4,32 @@
 //
 // The browser talks to Ollama directly — it serves permissive CORS on
 // 127.0.0.1, so no sidecar process is needed.
+//
+// WHERE Ollama lives is configurable, because a browser on an https:// origin
+// cannot reach http://127.0.0.1 at all — the request is blocked before it is
+// sent. A deployed build therefore needs a tunnelled https endpoint pointing
+// back at the same machine. Resolution order:
+//
+//   1. localStorage 'designflow.aiEndpoint'  — per-browser override, no rebuild
+//   2. VITE_AI_ENDPOINT                      — set per deployment at build time
+//   3. http://127.0.0.1:11434                — local development
+//
+// This is a SEPARATE knob from VITE_GAS_API_URL. Pointing the app at a remote
+// model does not, and must not, also point it at the real Drive and Sheet.
 // ---------------------------------------------------------------------------
 
-const OLLAMA = 'http://127.0.0.1:11434';
+const DEFAULT_OLLAMA = 'http://127.0.0.1:11434';
+
+function endpoint() {
+  try {
+    const override = localStorage.getItem('designflow.aiEndpoint');
+    if (override) return override.replace(/\/$/, '');
+  } catch {
+    // Private mode with storage disabled — fall through to the build-time value.
+  }
+  return (import.meta.env.VITE_AI_ENDPOINT || DEFAULT_OLLAMA).replace(/\/$/, '');
+}
+
 const MODEL = 'gemma4:12b';
 
 /** How much of a document to send. Enough to characterise it, small enough to stay fast. */
@@ -14,7 +37,7 @@ const MAX_CHARS = 6000;
 
 export async function modelAvailable() {
   try {
-    const r = await fetch(`${OLLAMA}/api/tags`, { signal: AbortSignal.timeout(3000) });
+    const r = await fetch(`${endpoint()}/api/tags`, { signal: AbortSignal.timeout(3000) });
     const d = await r.json();
     return (d.models || []).some((m) => m.name === MODEL);
   } catch {
@@ -64,7 +87,7 @@ Rules:
  * @returns {Promise<string>} the short phrase
  */
 export async function summariseMaterial(input, { signal } = {}) {
-  const res = await fetch(`${OLLAMA}/api/generate`, {
+  const res = await fetch(`${endpoint()}/api/generate`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
