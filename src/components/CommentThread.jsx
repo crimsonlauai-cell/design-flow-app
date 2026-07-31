@@ -1,0 +1,622 @@
+import { useMemo, useRef, useState } from 'react';
+import {
+  MessageSquare,
+  CornerDownRight,
+  Paperclip,
+  Download,
+  Plus,
+  Loader2,
+  Save,
+  X,
+} from 'lucide-react';
+import {
+  AUTHORITIES,
+  DOC_TYPES,
+  RECORD_TYPES,
+  REVIEWER_DEPARTMENTS,
+  STAGES,
+  createCommentRecord,
+  createReplyRecord,
+} from '../models/schema';
+import { useStore } from '../store/useStore';
+import { uploadDocument, downloadDocument } from '../lib/upload';
+import { can, ACTIONS, ownsRecord } from '../lib/permissions';
+import { Badge, Button, CompanyHint, EmptyState, GlassCard, Input, Select, TextArea } from './ui';
+import RecordActions from './RecordActions';
+import ChannelPicker, { CHANNELS, CHANNEL_OTHERS, resolveChannel } from './ChannelPicker';
+import { companyNameFor } from '../lib/companyLookup';
+
+// Sentinel for the free-text "Others" source option (Stage 2 External Review).
+const OTHERS = 'Others';
+
+// ---------------------------------------------------------------------------
+// Comment ↔ Reply thread. Cyclic by design: any number of comment/reply rounds
+// may happen within a stage. Every entry links to the document version it
+// targets and may carry attachments, satisfying comment/reply traceability.
+//
+// A comment is "Answered" when a reply exists — derived, never mutated, so the
+// record stream stays append-only.
+// ---------------------------------------------------------------------------
+
+function defaultSources(stage) {
+  if (stage === STAGES.DESIGN) return REVIEWER_DEPARTMENTS;
+  if (stage === STAGES.SUBMISSION) return ['Consultant', 'Main Contractor', 'MTR', 'ICE', 'Client', OTHERS];
+  return [...AUTHORITIES, OTHERS];
+}
+
+// Versions a comment in this stage can be raised against. A reviewer comments on
+// the artefact ISSUED to them — which for the external/authority stages was
+// produced in the PREVIOUS stage — so the options span more than the current
+// stage:
+//   Stage 1 (Internal): the Draft (D*) and Submission Design (SD*) issues.
+//   Stage 2 (Consultant): the issued Submission Design (SD*, Stage 1) + Reviewed Submission (R*, Stage 2).
+//   Stage 3 (Authority): the Reviewed Submission (R*, Stage 2) + Final Submission (F*, Stage 3).
+function reviewableVersions(records, stage) {
+  const versions = records.filter((r) => r.type === RECORD_TYPES.VERSION);
+  const inStage = (st) => versions.filter((r) => r.stage === st);
+  const block = (st, b) => versions.filter((r) => r.stage === st && (r.block || 'submission') === b);
+
+  let list;
+  if (stage === STAGES.SUBMISSION) {
+    list = [...block(STAGES.DESIGN, 'submission'), ...inStage(STAGES.SUBMISSION)];
+  } else if (stage === STAGES.AUTHORITY) {
+    list = [...inStage(STAGES.SUBMISSION), ...inStage(STAGES.AUTHORITY)];
+  } else {
+    list = inStage(STAGES.DESIGN);
+  }
+  return Array.from(new Set(list.map((r) => r.version)));
+}
+
+function AttachButton({ onPick, busy, label = 'Attach' }) {
+  const ref = useRef(null);
+  return (
+    <>
+      <input
+        ref={ref}
+        type="file"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          if (f) onPick(f);
+        }}
+      />
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        icon={busy ? Loader2 : Paperclip}
+        disabled={busy}
+        onClick={() => ref.current?.click()}
+      >
+        {label}
+      </Button>
+    </>
+  );
+}
+
+// Files picked for a new comment/reply but not yet uploaded. They live in memory
+// only — nothing reaches Drive until Save, so abandoning a draft leaves no trace.
+function StagedChips({ files, onRemove, disabled }) {
+  if (!files?.length) return null;
+  return (
+    <div className="mt-2 flex flex-wrap gap-2">
+      {files.map((f, i) => (
+        <span
+          key={`${f.name}-${i}`}
+          className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-brand/50 bg-brand-light/40 px-2.5 py-1 text-[11px] font-medium text-slate-600"
+        >
+          <Paperclip className="h-3 w-3" />
+          <span className="max-w-[16rem] truncate">{f.name}</span>
+          <button
+            onClick={() => onRemove(i)}
+            disabled={disabled}
+            className="text-slate-500 transition hover:text-status-red disabled:opacity-50"
+            title="Remove"
+          >
+            <X className="h-3 w-3" />
+          </button>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+// When `editable`, each attachment chip gains a remove (×) button. Adding new
+// attachments is handled by the caller's Attach button alongside these chips.
+function AttachmentChips({ attachments, editable, onRemove }) {
+  if (!attachments?.length) return null;
+  return (
+    <div className="mt-2 flex flex-wrap gap-2">
+      {attachments.map((a) => (
+        <span
+          key={a.fileUrl}
+          className="inline-flex items-center gap-1.5 rounded-full bg-white/80 px-2.5 py-1 text-[11px] font-medium text-slate-600"
+        >
+          <button
+            onClick={() => downloadDocument(a.fileUrl, a.fileName)}
+            className="inline-flex items-center gap-1.5 transition hover:text-brand"
+          >
+            <Download className="h-3 w-3" />
+            <span className="max-w-[16rem] truncate">{a.fileName}</span>
+          </button>
+          {editable && (
+            <button
+              onClick={() => onRemove(a)}
+              className="text-slate-500 transition hover:text-status-red"
+              title="Remove attachment"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          )}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function ReplyForm({ project, pkg, submission, stage, comment, versionOptions, onDone }) {
+  const role = useStore((s) => s.role);
+  const currentUser = useStore((s) => s.currentUser);
+  const appendRecord = useStore((s) => s.appendRecord);
+
+  const [content, setContent] = useState('');
+  const [linkedVersion, setLinkedVersion] = useState('');
+  const [files, setFiles] = useState([]); // staged, uploaded only on Save
+  const [busy, setBusy] = useState(false);
+
+  const save = async () => {
+    if (!content.trim()) return;
+    setBusy(true);
+    try {
+      const attachments = [];
+      for (const file of files) {
+        attachments.push(
+          await uploadDocument({
+            file,
+            project,
+            pkg,
+            submission,
+            stage,
+            docType: DOC_TYPES.REPLY,
+            version: 'ATT',
+          })
+        );
+      }
+      await appendRecord(
+        project.id,
+        pkg.id,
+        submission.id,
+        createReplyRecord({
+          author: currentUser,
+          role,
+          stage,
+          commentId: comment.id,
+          content: content.trim(),
+          linkedVersion: linkedVersion || null,
+          attachments,
+        })
+      );
+      setContent('');
+      setFiles([]);
+      onDone?.();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mt-3 rounded-lg border border-white/70 bg-white/60 p-3">
+      <TextArea
+        rows={2}
+        placeholder="Write a reply…"
+        value={content}
+        onChange={(e) => setContent(e.target.value)}
+      />
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <select
+            value={linkedVersion}
+            onChange={(e) => setLinkedVersion(e.target.value)}
+            className="rounded-lg border border-slate-300 bg-white/70 px-2 py-1.5 text-xs text-slate-700 outline-none focus:border-brand"
+          >
+            <option value="">Link version…</option>
+            {versionOptions.map((v) => (
+              <option key={v} value={v}>
+                {v}
+              </option>
+            ))}
+          </select>
+          <AttachButton onPick={(f) => setFiles((a) => [...a, f])} busy={busy} />
+        </div>
+        <Button size="sm" icon={busy ? Loader2 : Save} disabled={!content.trim() || busy} onClick={save}>
+          {busy ? 'Saving…' : 'Save Reply'}
+        </Button>
+      </div>
+      <StagedChips
+        files={files}
+        disabled={busy}
+        onRemove={(i) => setFiles((a) => a.filter((_, idx) => idx !== i))}
+      />
+    </div>
+  );
+}
+
+function CommentForm({ project, pkg, submission, stage, sources, versionOptions, withChannel, onDone }) {
+  const role = useStore((s) => s.role);
+  const currentUser = useStore((s) => s.currentUser);
+  const appendRecord = useStore((s) => s.appendRecord);
+  const pushNotification = useStore((s) => s.pushNotification);
+
+  const [source, setSource] = useState(sources[0] || '');
+  const [otherSource, setOtherSource] = useState('');
+  const [channel, setChannel] = useState(CHANNELS[0]);
+  const [otherChannel, setOtherChannel] = useState('');
+  const [content, setContent] = useState('');
+  const [linkedVersion, setLinkedVersion] = useState('');
+  const [files, setFiles] = useState([]); // staged, uploaded only on Save
+  const [busy, setBusy] = useState(false);
+
+  // "Others" lets the user name a source (or channel) we don't have a fixed option for.
+  const isOther = source === OTHERS;
+  const effectiveSource = isOther ? otherSource.trim() : source;
+  const channelReady = !withChannel || channel !== CHANNEL_OTHERS || otherChannel.trim().length > 0;
+  const canSubmit = content.trim() && effectiveSource && channelReady && !busy;
+
+  const save = async () => {
+    if (!content.trim() || !effectiveSource) return;
+    setBusy(true);
+    try {
+      const attachments = [];
+      for (const file of files) {
+        attachments.push(
+          await uploadDocument({
+            file,
+            project,
+            pkg,
+            submission,
+            stage,
+            docType: DOC_TYPES.COMMENT,
+            version: 'ATT',
+          })
+        );
+      }
+      await appendRecord(
+        project.id,
+        pkg.id,
+        submission.id,
+        createCommentRecord({
+          author: currentUser,
+          role,
+          stage,
+          source: effectiveSource,
+          authority: stage === STAGES.AUTHORITY ? effectiveSource : null,
+          channel: withChannel ? resolveChannel(channel, otherChannel) : '',
+          content: content.trim(),
+          linkedVersion: linkedVersion || null,
+          attachments,
+        })
+      );
+      pushNotification({
+        kind: 'comment',
+        title: `New comment from ${effectiveSource}`,
+        body: content.trim().slice(0, 80),
+      });
+      setContent('');
+      setOtherSource('');
+      setChannel(CHANNELS[0]);
+      setOtherChannel('');
+      setFiles([]);
+      onDone?.();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="rounded-xl border border-white/70 bg-white/60 p-4">
+      <div className={`grid grid-cols-1 gap-3 ${withChannel ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
+        <div>
+          <Select
+            label={stage === STAGES.AUTHORITY ? 'Authority' : 'Source'}
+            options={sources}
+            value={source}
+            onChange={(e) => setSource(e.target.value)}
+          />
+          <CompanyHint name={companyNameFor(project, source)} className="mt-1" />
+          {isOther && (
+            <Input
+              className="mt-2"
+              placeholder="Specify source…"
+              value={otherSource}
+              onChange={(e) => setOtherSource(e.target.value)}
+            />
+          )}
+        </div>
+        {withChannel && (
+          <ChannelPicker
+            channel={channel}
+            otherChannel={otherChannel}
+            onChannel={setChannel}
+            onOther={setOtherChannel}
+          />
+        )}
+        <Select
+          label="Against version"
+          options={[{ value: '', label: '— none —' }, ...versionOptions.map((v) => ({ value: v, label: v }))]}
+          value={linkedVersion}
+          onChange={(e) => setLinkedVersion(e.target.value)}
+        />
+      </div>
+      <TextArea
+        className="mt-3"
+        label="Comment"
+        placeholder="Describe the comment…"
+        value={content}
+        onChange={(e) => setContent(e.target.value)}
+      />
+      <div className="mt-3 flex items-center justify-between">
+        <AttachButton onPick={(f) => setFiles((a) => [...a, f])} busy={busy} label="Attach file" />
+        <Button icon={busy ? Loader2 : Save} disabled={!canSubmit} onClick={save}>
+          {busy ? 'Saving…' : 'Save Comment'}
+        </Button>
+      </div>
+      <StagedChips
+        files={files}
+        disabled={busy}
+        onRemove={(i) => setFiles((a) => a.filter((_, idx) => idx !== i))}
+      />
+      <p className="mt-2 text-xs text-slate-500">
+        Nothing is uploaded or stored until you save. The comment is timestamped when saved.
+      </p>
+    </div>
+  );
+}
+
+export default function CommentThread({
+  project,
+  pkg,
+  submission,
+  stage,
+  records = [],
+  title = 'Review Comments',
+  subtitle = 'Comments and replies may cycle any number of rounds within this stage.',
+  sources,
+  withChannel = false,
+}) {
+  const role = useStore((s) => s.role);
+  const currentUser = useStore((s) => s.currentUser);
+  const updateRecord = useStore((s) => s.updateRecord);
+  const flagRecord = useStore((s) => s.flagRecord);
+  const confirm = useStore((s) => s.confirm);
+  const [showForm, setShowForm] = useState(false);
+  const [editing, setEditing] = useState(null); // { id, content } — comment or reply
+  const [attachBusy, setAttachBusy] = useState(null); // record id being attached to
+
+  const sourceList = sources || defaultSources(stage);
+  const allowComment = can(role, ACTIONS.COMMENT, { stage });
+  const allowReply = can(role, ACTIONS.REPLY, { stage });
+
+  const saveEdit = async () => {
+    await updateRecord(project.id, pkg.id, submission.id, editing.id, { content: editing.content.trim() });
+    setEditing(null);
+  };
+  const remove = (id) => flagRecord(project.id, pkg.id, submission.id, id);
+
+  // Add/remove individual attachments on an existing comment or reply. Uploads
+  // land in the same Drive folder as the record's own attachments.
+  const addAttachment = async (record, file) => {
+    setAttachBusy(record.id);
+    try {
+      const docType = record.type === RECORD_TYPES.REPLY ? DOC_TYPES.REPLY : DOC_TYPES.COMMENT;
+      const up = await uploadDocument({ file, project, pkg, submission, stage, docType, version: 'ATT' });
+      await updateRecord(project.id, pkg.id, submission.id, record.id, {
+        attachments: [...(record.attachments || []), up],
+      });
+    } finally {
+      setAttachBusy(null);
+    }
+  };
+  const removeAttachment = async (record, att) => {
+    const ok = await confirm({
+      title: 'Remove attachment',
+      message: `Remove the attachment “${att.fileName}”? This cannot be undone.`,
+      confirmLabel: 'Remove',
+    });
+    if (!ok) return;
+    await updateRecord(project.id, pkg.id, submission.id, record.id, {
+      attachments: (record.attachments || []).filter((a) => a.fileUrl !== att.fileUrl),
+    });
+  };
+
+  const comments = useMemo(
+    () => records.filter((r) => r.type === RECORD_TYPES.COMMENT && r.stage === stage),
+    [records, stage]
+  );
+  const repliesByComment = useMemo(() => {
+    const map = {};
+    records
+      .filter((r) => r.type === RECORD_TYPES.REPLY && r.stage === stage)
+      .forEach((r) => {
+        (map[r.commentId] ||= []).push(r);
+      });
+    // Oldest reply first reads naturally in a thread.
+    Object.values(map).forEach((list) => list.reverse());
+    return map;
+  }, [records, stage]);
+
+  // "Open" means nobody has replied yet — the number the Design Team must clear.
+  const openCount = useMemo(
+    () => comments.filter((c) => !(repliesByComment[c.id] || []).length).length,
+    [comments, repliesByComment]
+  );
+
+  const versionOptions = useMemo(() => reviewableVersions(records, stage), [records, stage]);
+
+  return (
+    <GlassCard
+      title={title}
+      subtitle={subtitle}
+      icon={MessageSquare}
+      actions={
+        <div className="flex items-center gap-2">
+          <Badge tone="slate">{comments.length} total</Badge>
+          {openCount > 0 && <Badge tone="amber">{openCount} open</Badge>}
+          {allowComment && (
+            <Button
+              size="sm"
+              variant={showForm ? 'ghost' : 'primary'}
+              icon={showForm ? X : Plus}
+              onClick={() => setShowForm((v) => !v)}
+            >
+              {showForm ? 'Cancel' : 'Add Comment'}
+            </Button>
+          )}
+        </div>
+      }
+    >
+      {showForm && allowComment && (
+        <div className="mb-5">
+          <CommentForm
+            project={project}
+            pkg={pkg}
+            submission={submission}
+            stage={stage}
+            sources={sourceList}
+            versionOptions={versionOptions}
+            withChannel={withChannel}
+            onDone={() => setShowForm(false)}
+          />
+        </div>
+      )}
+
+      {comments.length === 0 ? (
+        <EmptyState
+          icon={MessageSquare}
+          title="No comments in this stage yet."
+          hint={allowComment ? 'Use “Add Comment” to raise the first one.' : undefined}
+        />
+      ) : (
+        <ul className="space-y-4">
+          {comments.map((c, i) => {
+            const replies = repliesByComment[c.id] || [];
+            return (
+              <li key={c.id} className="rounded-xl border border-white/70 bg-white/50 p-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  {/* Oldest comment is #01 so the number never shifts. */}
+                  <span className="text-xs font-bold tabular-nums text-slate-500">
+                    #{String(comments.length - i).padStart(2, '0')}
+                  </span>
+                  <Badge tone="blue">{c.source}</Badge>
+                  {c.channel && <Badge tone="slate">via {c.channel}</Badge>}
+                  {c.linkedVersion && <Badge tone="slate">vs {c.linkedVersion}</Badge>}
+                  <Badge tone={replies.length ? 'green' : 'amber'}>{replies.length ? 'Answered' : 'Open'}</Badge>
+                  <span className="ml-auto text-[11px] text-slate-500">
+                    {new Date(c.timestamp).toLocaleString('en-GB')}
+                  </span>
+                  {ownsRecord(role, currentUser, c) && (
+                    <RecordActions
+                      onEdit={() => setEditing({ id: c.id, content: c.content })}
+                      onDelete={() => remove(c.id)}
+                    />
+                  )}
+                </div>
+                <CompanyHint name={companyNameFor(project, c.source)} className="mt-0.5" />
+                {editing?.id === c.id ? (
+                  <div className="mt-2 space-y-2">
+                    <TextArea
+                      rows={3}
+                      value={editing.content}
+                      onChange={(e) => setEditing({ ...editing, content: e.target.value })}
+                    />
+                    <div className="flex justify-end gap-2">
+                      <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>
+                        Cancel
+                      </Button>
+                      <Button size="sm" icon={Save} disabled={!editing.content.trim()} onClick={saveEdit}>
+                        Save
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="mt-2 text-sm text-slate-700">{c.content}</p>
+                )}
+                <p className="mt-1 text-[11px] text-slate-500">
+                  {c.author} ({c.role}){c.editedAt && ' · (edited)'}
+                </p>
+                <AttachmentChips
+                  attachments={c.attachments}
+                  editable={ownsRecord(role, currentUser, c)}
+                  onRemove={(a) => removeAttachment(c, a)}
+                />
+                {ownsRecord(role, currentUser, c) && (
+                  <AttachButton onPick={(f) => addAttachment(c, f)} busy={attachBusy === c.id} label="Add attachment" />
+                )}
+
+                {replies.map((r) => (
+                  <div key={r.id} className="mt-3 flex gap-2 border-l-2 border-brand/30 pl-3">
+                    <CornerDownRight className="mt-0.5 h-4 w-4 shrink-0 text-brand/50" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-semibold text-slate-700">{r.author}</span>
+                        {r.linkedVersion && <Badge tone="slate">{r.linkedVersion}</Badge>}
+                        <span className="ml-auto text-[11px] text-slate-500">
+                          {new Date(r.timestamp).toLocaleString('en-GB')}
+                          {r.editedAt && ' · (edited)'}
+                        </span>
+                        {ownsRecord(role, currentUser, r) && (
+                          <RecordActions
+                            onEdit={() => setEditing({ id: r.id, content: r.content })}
+                            onDelete={() => remove(r.id)}
+                          />
+                        )}
+                      </div>
+                      {editing?.id === r.id ? (
+                        <div className="mt-1 space-y-2">
+                          <TextArea
+                            rows={2}
+                            value={editing.content}
+                            onChange={(e) => setEditing({ ...editing, content: e.target.value })}
+                          />
+                          <div className="flex justify-end gap-2">
+                            <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>
+                              Cancel
+                            </Button>
+                            <Button size="sm" icon={Save} disabled={!editing.content.trim()} onClick={saveEdit}>
+                              Save
+                            </Button>
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="mt-1 text-sm text-slate-600">{r.content}</p>
+                      )}
+                      <AttachmentChips
+                        attachments={r.attachments}
+                        editable={ownsRecord(role, currentUser, r)}
+                        onRemove={(a) => removeAttachment(r, a)}
+                      />
+                      {ownsRecord(role, currentUser, r) && (
+                        <AttachButton onPick={(f) => addAttachment(r, f)} busy={attachBusy === r.id} label="Add attachment" />
+                      )}
+                    </div>
+                  </div>
+                ))}
+
+                {allowReply && (
+                  <ReplyForm
+                    project={project}
+                    pkg={pkg}
+                    submission={submission}
+                    stage={stage}
+                    comment={c}
+                    versionOptions={versionOptions}
+                  />
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </GlassCard>
+  );
+}

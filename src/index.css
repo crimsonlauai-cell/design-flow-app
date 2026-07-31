@@ -1,0 +1,208 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  color: #0f172a;
+  /* White & Blue ambient backdrop for the glassmorphism to read against. */
+  background:
+    radial-gradient(1200px 600px at 10% -10%, #e0edff 0%, transparent 55%),
+    radial-gradient(1000px 500px at 100% 0%, #dbeafe 0%, transparent 50%),
+    linear-gradient(180deg, #f8fafc 0%, #eef4ff 100%);
+  background-attachment: fixed;
+}
+
+@layer base {
+  /* Tailwind's preflight resets <button> to cursor:default, so nothing in the
+     app looked clickable. Restore the pointer for every real control. */
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']),
+  summary,
+  label[for] {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  /* A visible keyboard focus ring. :focus-visible keeps it off mouse clicks, so
+     it costs the pointer user nothing and gives the keyboard user everything. */
+  :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid theme('colors.brand.DEFAULT');
+    outline-offset: 2px;
+    border-radius: 0.25rem;
+  }
+
+  /* Honour the OS "reduce motion" setting rather than animating regardless. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer components {
+  /* Reusable glass surface. */
+  .glass {
+    @apply bg-white/60 backdrop-blur-md border border-white/70 shadow-glass;
+  }
+  .glass-strong {
+    @apply bg-white/80 backdrop-blur-lg border border-white/80 shadow-glass;
+  }
+  .glass-panel {
+    @apply glass rounded-2xl;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Print. Every ISO 9001 audit sheet is printed on A4 portrait and signed by
+   hand, so printing has to produce the sheet alone — no app chrome, no glass,
+   no scroll containers — and repeat table headings when a sheet runs past one
+   page.
+   --------------------------------------------------------------------------- */
+/* margin:0 is deliberate. Chrome draws its own date / title / URL / page number
+   INSIDE the page margin, so leaving a margin means those always print. With no
+   margin there is nowhere to draw them and they disappear; the sheet supplies
+   its own margin as padding instead. */
+@page {
+  size: A4 portrait;
+  margin: 0;
+}
+
+@media print {
+  /* Show only the marked sheet. visibility (not display) keeps layout intact
+     for the descendants we turn back on. */
+  body * {
+    visibility: hidden;
+  }
+  .print-area,
+  .print-area * {
+    visibility: visible;
+  }
+  .print-area {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+  }
+
+  /* Controls belong on screen only. */
+  .no-print {
+    display: none !important;
+  }
+
+  html,
+  body {
+    background: none !important;
+    height: auto;
+  }
+
+  /* The sheet is already a white page; drop the on-screen framing so it does
+     not print a grey box around itself. */
+  .print-area .glass,
+  .print-area .glass-strong,
+  .print-area .glass-panel {
+    background: none !important;
+    backdrop-filter: none !important;
+    border: 0 !important;
+    box-shadow: none !important;
+  }
+  .print-area .print-sheet {
+    box-shadow: none !important;
+    padding: 0 !important;
+    max-width: none !important;
+    min-width: 0 !important;
+  }
+
+  /* The page margin the browser is no longer providing. Side padding applies on
+     every page; the repeated heading carries the top inset (see .print-heading),
+     so page two does not start hard against the paper edge. */
+  .print-area {
+    padding: 0 12mm 12mm;
+  }
+  .print-heading td {
+    padding-top: 12mm !important;
+  }
+
+  /* Horizontal scrollers must lay flat, or their content is clipped on paper. */
+  .print-area .overflow-x-auto,
+  .print-area .overflow-y-auto {
+    overflow: visible !important;
+    max-height: none !important;
+  }
+
+  /* On screen a sheet is padded out to look like a sheet of A4. On paper the
+     page IS A4, so that forced height would spill a short sheet — the cover
+     especially — onto a second page. */
+  .print-area .a4-page,
+  .print-area .a4-body {
+    min-height: 0 !important;
+    max-width: none !important;
+    box-shadow: none !important;
+    --tw-ring-shadow: 0 0 !important;
+  }
+
+  /* Nothing may run off the right edge: everything across the page has to be on
+     the paper. Height is the free axis — a long sheet breaks onto page two and
+     the repeated heading goes with it. */
+  .print-area,
+  .print-area * {
+    max-width: 100% !important;
+  }
+  .print-area table {
+    width: 100% !important;
+  }
+
+  /* Side-by-side columns do not fit A4 portrait, so they stack for print. */
+  .print-area .print-stack {
+    display: block !important;
+  }
+  .print-area .print-stack > * + * {
+    margin-top: 1rem;
+  }
+
+  /* A wide register (16 issue columns) still has to land inside 186mm. */
+  .print-area .register-table {
+    font-size: 9px;
+  }
+
+  /* A sheet that runs onto a second page keeps its column headings. */
+  thead {
+    display: table-header-group;
+  }
+  tr,
+  img {
+    break-inside: avoid;
+  }
+
+  /* Editable fields print as plain text on ruled lines, not as form controls. */
+  .print-area input,
+  .print-area textarea,
+  .print-area select {
+    background: none !important;
+    -webkit-appearance: none;
+    appearance: none;
+  }
+  .print-area input[type='checkbox'],
+  .print-area input[type='radio'] {
+    -webkit-appearance: auto;
+    appearance: auto;
+  }
+}

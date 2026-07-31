@@ -1,0 +1,475 @@
+import { create } from 'zustand';
+import { ROLES, OTHERS_PACKAGE } from '../models/schema';
+import { getStorage } from '../services/storage';
+import { todayISO } from '../lib/dates';
+
+// ---------------------------------------------------------------------------
+// Global store. Holds the current session (role), the in-app notification
+// feed, and per-submission record streams loaded on demand. Domain mutations
+// append immutable records and persist through the storage abstraction.
+// ---------------------------------------------------------------------------
+
+const submissionKey = (projectId, packageId, submissionId) =>
+  `${projectId}/${packageId}/${submissionId}`;
+
+// A fresh, empty submission state document.
+function emptySubmissionState() {
+  return {
+    records: [], // append-only audit stream (see models/schema RECORD_TYPES)
+    completion: { 1: null, 2: null, 3: null }, // stage -> recorded date
+    deadline: null, // Stage 3 statutory due date (ISO)
+    authorities: [], // Stage 3 selected authorities
+    // High-water mark of the highest version sequence ever issued per upload
+    // slot ("stage:docType:block"). Version numbers must never be reused, so
+    // this is independent of how many versions currently exist — deleting a
+    // version does not lower it. See appendVersion.
+    versionCounters: {},
+  };
+}
+
+export const submissionKeyOf = submissionKey;
+
+// ----- Package helpers ------------------------------------------------------
+
+const emptyPackagesDoc = () => ({ packages: [], submissions: {} });
+
+// Standard scopes get a stable slug id; 'Others' gets a unique suffix so a
+// project can carry several differently-named custom packages.
+function makePackageId(type, label) {
+  const slug = (s) => String(s).trim().replace(/\s+/g, '-').replace(/[^\w-]/g, '');
+  return type === OTHERS_PACKAGE ? `Others-${slug(label)}` : slug(type);
+}
+
+// Tolerates the pre-2026-07-17 shape, where `packages` was a map of
+// packageId -> submissions[] seeded from the hard-coded mock project data.
+function normalizePackagesDoc(data) {
+  if (!data) return emptyPackagesDoc();
+  if (Array.isArray(data.packages)) {
+    return { packages: data.packages, submissions: data.submissions || {} };
+  }
+  const legacy = data.packages || {};
+  return {
+    packages: Object.keys(legacy).map((id) => ({
+      id,
+      type: id,
+      name: id,
+      createdDate: todayISO(),
+    })),
+    submissions: legacy,
+  };
+}
+
+export const useStore = create((set, get) => ({
+  // ----- Session ----------------------------------------------------------
+  role: ROLES.DESIGN,
+  currentUser: 'Lau Shing Chi (Crimson)_D',
+  setRole: (role) => set({ role }),
+  setUser: (currentUser) => set({ currentUser }),
+
+  // ----- Notifications (in-app bell) --------------------------------------
+  notifications: [],
+  pushNotification: (n) =>
+    set((st) => ({
+      notifications: [
+        {
+          id: `ntf-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          read: false,
+          time: new Date().toISOString(),
+          ...n, // { kind: 'comment'|'deadline'|'system', title, body, link }
+        },
+        ...st.notifications,
+      ],
+    })),
+  markNotificationRead: (id) =>
+    set((st) => ({
+      notifications: st.notifications.map((x) => (x.read || x.id !== id ? x : { ...x, read: true })),
+    })),
+  markAllRead: () =>
+    set((st) => ({ notifications: st.notifications.map((x) => ({ ...x, read: true })) })),
+
+  // ----- Global confirm dialog --------------------------------------------
+  // Any destructive action awaits confirm(); a single <ConfirmHost/> renders
+  // the dialog and resolves the promise. Keeps every delete behind one gate.
+  confirmState: null, // { title, message, confirmLabel, thirdLabel, resolve }
+  confirm(opts = {}) {
+    return new Promise((resolve) => {
+      set({
+        confirmState: {
+          title: opts.title || 'Please confirm',
+          message: opts.message || 'Are you sure?',
+          confirmLabel: opts.confirmLabel || 'Delete',
+          // Optional middle button (e.g. "Discard"). closeConfirm resolves 'third'
+          // for it; boolean callers are unaffected.
+          thirdLabel: opts.thirdLabel || null,
+          // 'danger' (default) warns in red; 'question' is a neutral yes/no ask,
+          // so a plain question does not look like it destroys something.
+          tone: opts.tone || 'danger',
+          resolve,
+        },
+      });
+    });
+  },
+  closeConfirm(result) {
+    const cs = get().confirmState;
+    if (cs) {
+      cs.resolve(result);
+      set({ confirmState: null });
+    }
+  },
+
+  // ----- Project packages & their submissions ------------------------------
+  // projectPackages[projectId] = {
+  //   packages:    [ {id, type, name, createdDate} ],          ← chosen by Design Team
+  //   submissions: { [packageId]: [ {id, name, majorAmendment, target*Date, createdDate} ] }
+  // }
+  // Persisted under the "<projectId>/packages" state key.
+  projectPackages: {},
+
+  async loadPackages(projectId) {
+    let doc;
+    try {
+      doc = normalizePackagesDoc(await getStorage().loadState(`${projectId}/packages`));
+    } catch {
+      doc = get().projectPackages[projectId] || emptyPackagesDoc();
+    }
+    set((st) => ({ projectPackages: { ...st.projectPackages, [projectId]: doc } }));
+    return doc;
+  },
+
+  async _persistPackages(projectId, doc) {
+    set((st) => ({ projectPackages: { ...st.projectPackages, [projectId]: doc } }));
+    try {
+      await getStorage().saveState(`${projectId}/packages`, doc);
+    } catch (e) {
+      console.error('Persist packages failed (kept in memory):', e);
+    }
+  },
+
+  async addPackage(projectId, { type, name }) {
+    const doc = get().projectPackages[projectId] || emptyPackagesDoc();
+    const label = (type === OTHERS_PACKAGE ? name : type)?.trim();
+    if (!label) throw new Error('A package name is required.');
+    if (doc.packages.some((p) => p.name.toLowerCase() === label.toLowerCase())) {
+      throw new Error(`"${label}" is already in this project.`);
+    }
+    const pkg = { id: makePackageId(type, label), type, name: label, createdDate: todayISO() };
+    await get()._persistPackages(projectId, { ...doc, packages: [...doc.packages, pkg] });
+    return pkg;
+  },
+
+  // The id stays fixed on edit so existing submissions and their record streams
+  // stay attached to the package.
+  async updatePackage(projectId, packageId, { type, name }) {
+    const doc = get().projectPackages[projectId] || emptyPackagesDoc();
+    const label = (type === OTHERS_PACKAGE ? name : type)?.trim();
+    if (!label) throw new Error('A package name is required.');
+    if (doc.packages.some((p) => p.id !== packageId && p.name.toLowerCase() === label.toLowerCase())) {
+      throw new Error(`"${label}" is already in this project.`);
+    }
+    const packages = doc.packages.map((p) => (p.id === packageId ? { ...p, type, name: label } : p));
+    await get()._persistPackages(projectId, { ...doc, packages });
+  },
+
+  async deletePackage(projectId, packageId) {
+    const doc = get().projectPackages[projectId] || emptyPackagesDoc();
+    const submissions = { ...doc.submissions };
+    delete submissions[packageId];
+    await get()._persistPackages(projectId, {
+      packages: doc.packages.filter((p) => p.id !== packageId),
+      submissions,
+    });
+  },
+
+  async addSubmission(projectId, packageId, { name, majorAmendment = false, targets = {}, externalDesigner = '' }) {
+    const doc = get().projectPackages[projectId] || emptyPackagesDoc();
+    const list = doc.submissions[packageId] || [];
+    const submission = {
+      id: name.trim().replace(/\s+/g, '-'),
+      name: name.trim(),
+      majorAmendment,
+      targetDraftDate: targets.targetDraftDate || '',
+      targetExternalDate: targets.targetExternalDate || '',
+      targetAuthorityDate: targets.targetAuthorityDate || '',
+      externalDesigner: externalDesigner.trim(), // '' = none (default); optional free-text name otherwise
+      createdDate: todayISO(),
+    };
+    if (list.some((s) => s.id === submission.id)) {
+      throw new Error(`"${submission.name}" already exists in this package.`);
+    }
+    await get()._persistPackages(projectId, {
+      ...doc,
+      submissions: { ...doc.submissions, [packageId]: [...list, submission] },
+    });
+    return submission;
+  },
+
+  getSubmissionMeta(projectId, packageId, submissionId) {
+    const list = get().projectPackages[projectId]?.submissions?.[packageId] || [];
+    return list.find((s) => s.id === submissionId) || null;
+  },
+
+  // ----- Submission record streams ----------------------------------------
+  // Keyed by "projectId/packageId/submissionId".
+  submissions: {},
+  loadingSubmission: false,
+
+  async loadSubmission(projectId, packageId, submissionId) {
+    const key = submissionKey(projectId, packageId, submissionId);
+    set({ loadingSubmission: true });
+    try {
+      const remote = await getStorage().loadState(key);
+      const state = remote || emptySubmissionState();
+      set((st) => ({ submissions: { ...st.submissions, [key]: state } }));
+      return state;
+    } catch {
+      const state = get().submissions[key] || emptySubmissionState();
+      set((st) => ({ submissions: { ...st.submissions, [key]: state } }));
+      return state;
+    } finally {
+      set({ loadingSubmission: false });
+    }
+  },
+
+  getSubmission(projectId, packageId, submissionId) {
+    return get().submissions[submissionKey(projectId, packageId, submissionId)] || emptySubmissionState();
+  },
+
+  // Load every submission state in a project at once so the project board can
+  // show each submission's live status. Fetched in parallel and merged one by
+  // one, so the board fills in progressively instead of waiting for the slowest.
+  async loadProjectSubmissionStates(projectId) {
+    const doc = get().projectPackages[projectId];
+    if (!doc) return;
+    const targets = [];
+    Object.entries(doc.submissions || {}).forEach(([packageId, list]) =>
+      (list || []).forEach((s) => targets.push([packageId, s.id]))
+    );
+    await Promise.all(
+      targets.map(async ([packageId, submissionId]) => {
+        const key = submissionKey(projectId, packageId, submissionId);
+        try {
+          const remote = await getStorage().loadState(key);
+          set((st) => ({ submissions: { ...st.submissions, [key]: remote || emptySubmissionState() } }));
+        } catch {
+          // Leave whatever is already cached; the board just shows it as not started.
+        }
+      })
+    );
+  },
+
+  async _persist(key, next) {
+    set((st) => ({ submissions: { ...st.submissions, [key]: next } }));
+    try {
+      await getStorage().saveState(key, next);
+    } catch (e) {
+      console.error('Persist failed (kept in memory):', e);
+    }
+  },
+
+  // Append a record to a submission's audit stream.
+  async appendRecord(projectId, packageId, submissionId, record) {
+    const key = submissionKey(projectId, packageId, submissionId);
+    const cur = get().submissions[key] || emptySubmissionState();
+    const next = { ...cur, records: [record, ...cur.records] };
+    await get()._persist(key, next);
+    return record;
+  },
+
+  // Append a version-upload record AND raise the version high-water mark for its
+  // slot so the sequence never repeats or moves backward, even after deletes.
+  async appendVersion(projectId, packageId, submissionId, record, counterKey, seq) {
+    const key = submissionKey(projectId, packageId, submissionId);
+    const cur = get().submissions[key] || emptySubmissionState();
+    const counters = cur.versionCounters || {};
+    const prev = counters[counterKey];
+    const next = {
+      ...cur,
+      records: [record, ...cur.records],
+      versionCounters: { ...counters, [counterKey]: prev === undefined ? seq : Math.max(prev, seq) },
+    };
+    await get()._persist(key, next);
+    return record;
+  },
+
+  // Edit the mutable content of a record in place. author/timestamp are kept
+  // (ownership and creation time never change on edit); editedAt is stamped so
+  // the change is visible. Ownership is enforced at the call site.
+  async updateRecord(projectId, packageId, submissionId, recordId, patch) {
+    const key = submissionKey(projectId, packageId, submissionId);
+    const cur = get().submissions[key] || emptySubmissionState();
+    const next = {
+      ...cur,
+      records: cur.records.map((r) =>
+        r.id === recordId ? { ...r, ...patch, editedAt: new Date().toISOString() } : r
+      ),
+    };
+    await get()._persist(key, next);
+  },
+
+  // A UI "Delete" flags a record for cleanup rather than removing it: it vanishes
+  // from every submission view immediately, but survives in the append-only
+  // stream so an Admin can review it in the Cleanup Queue before anything is
+  // permanently removed. Ownership is enforced at the call site.
+  async flagRecord(projectId, packageId, submissionId, recordId) {
+    const key = submissionKey(projectId, packageId, submissionId);
+    const cur = get().submissions[key] || emptySubmissionState();
+    const next = {
+      ...cur,
+      records: cur.records.map((r) =>
+        r.id === recordId
+          ? { ...r, flaggedForCleanup: true, flaggedBy: get().currentUser, flaggedAt: new Date().toISOString() }
+          : r
+      ),
+    };
+    await get()._persist(key, next);
+  },
+
+  // Un-flag: bring a record back out of the Cleanup Queue.
+  async restoreRecord(projectId, packageId, submissionId, recordId) {
+    const key = submissionKey(projectId, packageId, submissionId);
+    const cur = get().submissions[key] || emptySubmissionState();
+    const next = {
+      ...cur,
+      records: cur.records.map((r) => {
+        if (r.id !== recordId) return r;
+        const { flaggedForCleanup, flaggedBy, flaggedAt, ...rest } = r; // eslint-disable-line no-unused-vars
+        return rest;
+      }),
+    };
+    await get()._persist(key, next);
+  },
+
+  // Permanently remove a record from the stream (Cleanup Queue "Purge", or an
+  // immediate operational undo). Any file already uploaded to Drive is NOT
+  // deleted — only its reference here. Ownership is enforced at the call site.
+  async deleteRecord(projectId, packageId, submissionId, recordId) {
+    const key = submissionKey(projectId, packageId, submissionId);
+    const cur = get().submissions[key] || emptySubmissionState();
+    const next = { ...cur, records: cur.records.filter((r) => r.id !== recordId) };
+    await get()._persist(key, next);
+  },
+
+  // Record a stage completion date; unlocks the next stage.
+  async recordCompletion(projectId, packageId, submissionId, stage, record) {
+    const key = submissionKey(projectId, packageId, submissionId);
+    const cur = get().submissions[key] || emptySubmissionState();
+    const next = {
+      ...cur,
+      records: [record, ...cur.records],
+      completion: { ...cur.completion, [stage]: record.date },
+    };
+    await get()._persist(key, next);
+  },
+
+  // Set/replace the Stage 3 statutory deadline. Non-first sets pass a
+  // DeadlineChange record which is appended for the audit trail.
+  async setDeadline(projectId, packageId, submissionId, deadline, changeRecord) {
+    const key = submissionKey(projectId, packageId, submissionId);
+    const cur = get().submissions[key] || emptySubmissionState();
+    const next = {
+      ...cur,
+      deadline,
+      records: changeRecord ? [changeRecord, ...cur.records] : cur.records,
+    };
+    await get()._persist(key, next);
+  },
+
+  // Confirming the submitting authorities also stamps when/who confirmed, so the
+  // "these bodies are reviewing" state is an explicit, recorded decision.
+  // A re-submission to government: append the resubmission record and reset the
+  // statutory deadline off the new submission date, in one write.
+  async applyResubmission(projectId, packageId, submissionId, record, newDeadline) {
+    const key = submissionKey(projectId, packageId, submissionId);
+    const cur = get().submissions[key] || emptySubmissionState();
+    await get()._persist(key, { ...cur, deadline: newDeadline, records: [record, ...cur.records] });
+  },
+
+  async setAuthorities(projectId, packageId, submissionId, authorities) {
+    const key = submissionKey(projectId, packageId, submissionId);
+    const cur = get().submissions[key] || emptySubmissionState();
+    await get()._persist(key, {
+      ...cur,
+      authorities,
+      authoritiesConfirmedAt: new Date().toISOString(),
+      authoritiesConfirmedBy: get().currentUser,
+    });
+  },
+
+  // ----- Project-level documents ------------------------------------------
+  // Generic per-project docs keyed "<projectId>/<name>" — used by records that
+  // live at project level rather than inside the ISO 9001 audit set (e.g. the
+  // Approval Register). Same cache-then-revalidate contract as auditDocs.
+  projectDocs: {},
+
+  async loadProjectDoc(projectId, name) {
+    const key = `${projectId}/${name}`;
+    try {
+      const data = await getStorage().loadState(key);
+      set((st) => ({ projectDocs: { ...st.projectDocs, [key]: data || {} } }));
+      return data || {};
+    } catch {
+      const data = get().projectDocs[key] || {};
+      set((st) => ({ projectDocs: { ...st.projectDocs, [key]: data } }));
+      return data;
+    }
+  },
+
+  getProjectDoc(projectId, name) {
+    return get().projectDocs[`${projectId}/${name}`] || null;
+  },
+
+  async saveProjectDoc(projectId, name, data) {
+    const key = `${projectId}/${name}`;
+    const next = { ...data, savedAt: new Date().toISOString(), savedBy: get().currentUser };
+    set((st) => ({ projectDocs: { ...st.projectDocs, [key]: next } }));
+    try {
+      await getStorage().saveState(key, next);
+    } catch (e) {
+      console.error('Persist project doc failed (kept in memory):', e);
+    }
+    return next;
+  },
+
+  // ----- ISO audit documents ----------------------------------------------
+  // One saved form per project + document, keyed "<projectId>/audit/<docKey>".
+  // The store just persists a generic object; the audit page component owns the
+  // shape and the pre-fill-from-profile logic.
+  auditDocs: {},
+
+  async loadAuditDoc(projectId, docKey) {
+    const key = `${projectId}/audit/${docKey}`;
+    try {
+      const data = await getStorage().loadState(key);
+      set((st) => ({ auditDocs: { ...st.auditDocs, [key]: data || {} } }));
+      return data || {};
+    } catch {
+      const data = get().auditDocs[key] || {};
+      set((st) => ({ auditDocs: { ...st.auditDocs, [key]: data } }));
+      return data;
+    }
+  },
+
+  getAuditDoc(projectId, docKey) {
+    return get().auditDocs[`${projectId}/audit/${docKey}`] || null;
+  },
+
+  async saveAuditDoc(projectId, docKey, data) {
+    const key = `${projectId}/audit/${docKey}`;
+    const next = { ...data, savedAt: new Date().toISOString(), savedBy: get().currentUser };
+    set((st) => ({ auditDocs: { ...st.auditDocs, [key]: next } }));
+    try {
+      await getStorage().saveState(key, next);
+    } catch (e) {
+      console.error('Persist audit doc failed (kept in memory):', e);
+    }
+    return next;
+  },
+
+  // Cross-cutting unsaved-changes state for audit pages. The active page reports
+  // its dirty flag and a save() here; AuditView reads them to guard page switches
+  // (and beforeunload). Only one audit page is mounted at a time.
+  auditDirty: false,
+  setAuditDirty: (v) => set({ auditDirty: v }),
+  auditSaveHandler: null,
+  setAuditSaveHandler: (fn) => set({ auditSaveHandler: fn }),
+}));

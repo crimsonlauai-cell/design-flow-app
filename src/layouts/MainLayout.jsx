@@ -1,0 +1,184 @@
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Bell, ChevronDown, ShieldCheck, LayoutDashboard, TriangleAlert, Trash2 } from 'lucide-react';
+import { useStore } from '../store/useStore';
+import { ROLES } from '../models/schema';
+import { mockUsers } from '../data/mockUsers';
+import { isLocalMode } from '../services/storage';
+import ConfirmHost from '../components/ConfirmHost';
+import logo from '../../Resource/Company Logo/logo.jpg';
+
+// Identity switcher (stands in for login until CMP). Picking a person sets BOTH
+// currentUser (ownership: edit/delete only your own records) and their role.
+function RoleSwitcher() {
+  const role = useStore((s) => s.role);
+  const currentUser = useStore((s) => s.currentUser);
+  const setRole = useStore((s) => s.setRole);
+  const setUser = useStore((s) => s.setUser);
+  const [open, setOpen] = useState(false);
+
+  const pick = (u) => {
+    setUser(u.name);
+    setRole(u.role);
+    setOpen(false);
+  };
+
+  return (
+    <div className="relative">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        className="glass flex items-center gap-2 rounded-full px-4 py-2 text-slate-700 hover:bg-white/80 transition"
+      >
+        <ShieldCheck className="h-4 w-4 shrink-0 text-brand" />
+        <span className="hidden flex-col items-start leading-tight sm:flex">
+          <span className="text-sm font-semibold">{currentUser}</span>
+          <span className="text-[10px] font-medium text-slate-500">{role}</span>
+        </span>
+        <ChevronDown className="h-4 w-4 text-slate-500" />
+      </button>
+      {open && (
+        <div className="glass-strong absolute right-0 mt-2 w-64 rounded-xl p-1.5 z-50">
+          <p className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+            Switch identity
+          </p>
+          {mockUsers.map((u) => (
+            <button
+              key={u.name}
+              onClick={() => pick(u)}
+              className={`w-full rounded-lg px-3 py-2 text-left transition ${
+                u.name === currentUser ? 'bg-brand text-white' : 'text-slate-700 hover:bg-brand-light'
+              }`}
+            >
+              <span className="block text-sm font-medium">{u.name}</span>
+              <span className={`block text-[10px] ${u.name === currentUser ? 'text-blue-100' : 'text-slate-500'}`}>
+                {u.role}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function NotificationBell() {
+  const notifications = useStore((s) => s.notifications);
+  const markAllRead = useStore((s) => s.markAllRead);
+  const [open, setOpen] = useState(false);
+  const unread = notifications.filter((n) => !n.read).length;
+
+  return (
+    <div className="relative">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        className="glass relative flex h-10 w-10 items-center justify-center rounded-full text-slate-600 hover:bg-white/80 transition"
+      >
+        <Bell className="h-5 w-5" />
+        {unread > 0 && (
+          <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-status-red px-1 text-[10px] font-bold text-white">
+            {unread}
+          </span>
+        )}
+      </button>
+      {open && (
+        <div className="glass-strong absolute right-0 mt-2 w-80 rounded-xl p-2 z-50">
+          <div className="flex items-center justify-between px-2 py-1.5">
+            <span className="text-sm font-bold text-slate-700">Notifications</span>
+            {notifications.length > 0 && (
+              <button onClick={markAllRead} className="text-xs font-medium text-brand hover:underline">
+                Mark all read
+              </button>
+            )}
+          </div>
+          <div className="max-h-80 overflow-y-auto">
+            {notifications.length === 0 ? (
+              <p className="px-2 py-8 text-center text-xs text-slate-500">No notifications yet.</p>
+            ) : (
+              notifications.map((n) => (
+                <div
+                  key={n.id}
+                  className={`rounded-lg px-3 py-2.5 text-sm ${n.read ? 'text-slate-500' : 'bg-brand-light/60 text-slate-800'}`}
+                >
+                  <p className="font-semibold">{n.title}</p>
+                  {n.body && <p className="mt-0.5 text-xs text-slate-500">{n.body}</p>}
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function MainLayout({ children }) {
+  const local = isLocalMode();
+  const role = useStore((s) => s.role);
+  const isAdmin = role === ROLES.ADMIN;
+
+  return (
+    <div className="min-h-screen">
+      <header className="sticky top-0 z-40 glass-strong">
+        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3">
+          {/* The logo is a ~8:1 logotype — it must keep its aspect ratio and be
+              given real width, or the company name becomes unreadable. */}
+          {/* ~6:1 logotype. Width-driven (w-full h-auto) so it actually fills its
+              third of the bar — height-driven sizing left it visually tiny. */}
+          <Link to="/" className="flex min-w-0 basis-1/3 items-center">
+            <img
+              src={logo}
+              alt="Chinney Kin Wing Holdings Limited"
+              className="h-auto w-full max-w-[28rem]"
+            />
+          </Link>
+
+          <nav className="hidden items-center gap-1 md:flex">
+            <Link
+              to="/"
+              className="flex items-center gap-1.5 rounded-full px-3 py-2 text-sm font-medium text-slate-600 hover:bg-white/70"
+            >
+              <LayoutDashboard className="h-4 w-4" />
+              Dashboard
+            </Link>
+            {isAdmin && (
+              <Link
+                to="/cleanup"
+                className="flex items-center gap-1.5 rounded-full px-3 py-2 text-sm font-medium text-slate-600 hover:bg-white/70"
+              >
+                <Trash2 className="h-4 w-4" />
+                Cleanup
+              </Link>
+            )}
+          </nav>
+
+          <div className="flex items-center gap-3">
+            <NotificationBell />
+            <RoleSwitcher />
+          </div>
+        </div>
+      </header>
+
+      {/* Local mode means nothing is in a database — the user explicitly does not
+          want that to be the silent default, so it is stated loudly. */}
+      {local && (
+        <div className="mx-auto max-w-7xl px-6 pt-6">
+          <div className="flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50/90 p-4">
+            <TriangleAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+            <div className="text-xs leading-relaxed text-amber-900">
+              <strong className="block text-sm">Local Mode — no database connected</strong>
+              Every entry and file is being kept in <strong>this browser only</strong> (localStorage / IndexedDB).
+              Nothing is written to Google Drive or the Sheets database, and nobody else can see it. Deploy{' '}
+              <code className="rounded bg-amber-100 px-1 py-0.5 font-mono">gas/Code.gs</code> as a Web App and set{' '}
+              <code className="rounded bg-amber-100 px-1 py-0.5 font-mono">VITE_GAS_API_URL</code> in{' '}
+              <code className="rounded bg-amber-100 px-1 py-0.5 font-mono">.env</code> to switch to real storage.
+            </div>
+          </div>
+        </div>
+      )}
+
+      <main className="mx-auto max-w-7xl px-6 py-8">{children}</main>
+
+      <ConfirmHost />
+    </div>
+  );
+}

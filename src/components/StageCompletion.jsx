@@ -1,0 +1,183 @@
+import { useState } from 'react';
+import { Flag, CheckCircle2, Lock } from 'lucide-react';
+import {
+  APPROVAL_STATUSES,
+  COMPLETION_TARGET_KEY,
+  STAGES,
+  STAGE_META,
+  createApprovalRecord,
+  createCompletionRecord,
+} from '../models/schema';
+import { useStore } from '../store/useStore';
+import { can, ACTIONS } from '../lib/permissions';
+import { isStageComplete } from '../lib/stageMachine';
+import { todayISO } from '../lib/dates';
+import { Badge, Button, GlassCard, Input, Select, TextArea } from './ui';
+
+// ---------------------------------------------------------------------------
+// The completion node — the only way a Stage closes and the next one opens.
+// Closing a Stage means recording a real date, so the gate and the audit entry
+// are the same action.
+//
+// Stage 3 is special: it closes on an Approval, and only a positive outcome
+// ("Approved…") completes the package. A disapproval is recorded but leaves the
+// stage open for another cycle.
+// ---------------------------------------------------------------------------
+
+export default function StageCompletion({ project, pkg, submission, stage, state, onCompleted }) {
+  const role = useStore((s) => s.role);
+  const currentUser = useStore((s) => s.currentUser);
+  const recordCompletion = useStore((s) => s.recordCompletion);
+  const appendRecord = useStore((s) => s.appendRecord);
+  const pushNotification = useStore((s) => s.pushNotification);
+
+  const [date, setDate] = useState(todayISO());
+  const [note, setNote] = useState('');
+  const [status, setStatus] = useState(APPROVAL_STATUSES[0]);
+  const [busy, setBusy] = useState(false);
+
+  const meta = STAGE_META[stage];
+  const complete = isStageComplete(state, stage);
+  const allowed = can(role, ACTIONS.RECORD_COMPLETION, { stage });
+  const isApprovalStage = stage === STAGES.AUTHORITY;
+
+  // The plan this stage is measured against (Stage 3 answers to the statutory
+  // deadline instead, so it has no target).
+  const targetKey = COMPLETION_TARGET_KEY[stage];
+  const targetDate = targetKey ? submission?.[targetKey] : null;
+  const actualDate = state?.completion?.[stage];
+  const slipDays =
+    targetDate && actualDate
+      ? Math.round((new Date(actualDate) - new Date(targetDate)) / 86400000)
+      : null;
+
+  const completedRecord = (state?.records || []).find(
+    (r) => (r.type === 'completion' || r.type === 'approval') && r.stage === stage
+  );
+
+  const submit = async () => {
+    if (!date) return;
+    setBusy(true);
+    try {
+      if (isApprovalStage) {
+        const record = createApprovalRecord({
+          author: currentUser,
+          role,
+          status,
+          date,
+          conditions: note,
+        });
+        // Only a positive outcome closes the package.
+        if (status.startsWith('Approved')) {
+          await recordCompletion(project.id, pkg.id, submission.id, stage, record);
+          pushNotification({ kind: 'system', title: 'Package approved', body: `${status} on ${date}` });
+          onCompleted?.(stage, date);
+        } else {
+          await appendRecord(project.id, pkg.id, submission.id, record);
+          pushNotification({ kind: 'system', title: `Authority outcome: ${status}`, body: `Recorded ${date}` });
+        }
+      } else {
+        const record = createCompletionRecord({ author: currentUser, role, stage, date, note });
+        await recordCompletion(project.id, pkg.id, submission.id, stage, record);
+        pushNotification({
+          kind: 'system',
+          title: `${meta.title} completed`,
+          body: `${meta.completionLabel}: ${date}`,
+        });
+        onCompleted?.(stage, date);
+      }
+      setNote('');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (complete) {
+    return (
+      <GlassCard title="Stage Completed" icon={CheckCircle2}>
+        <div className="flex flex-wrap items-center gap-3 rounded-xl bg-emerald-50/80 p-4">
+          <CheckCircle2 className="h-6 w-6 shrink-0 text-status-green" />
+          <div>
+            <p className="text-sm font-bold text-slate-800">
+              {meta.completionLabel}: {state.completion[stage]}
+            </p>
+            {completedRecord && (
+              <p className="mt-0.5 text-xs text-slate-500">
+                Recorded by {completedRecord.author} ({completedRecord.role}) on{' '}
+                {new Date(completedRecord.timestamp).toLocaleString('en-GB')}
+                {completedRecord.status ? ` · ${completedRecord.status}` : ''}
+              </p>
+            )}
+            {targetDate && (
+              <p className="mt-0.5 text-xs text-slate-500">
+                Target was {targetDate}
+                {slipDays !== null && (
+                  <span
+                    className={
+                      slipDays > 0 ? 'font-semibold text-status-red' : 'font-semibold text-status-green'
+                    }
+                  >
+                    {' '}
+                    · {slipDays > 0 ? `${slipDays} day(s) late` : slipDays === 0 ? 'on target' : `${Math.abs(slipDays)} day(s) early`}
+                  </span>
+                )}
+              </p>
+            )}
+          </div>
+          <Badge tone="green">Locked</Badge>
+        </div>
+      </GlassCard>
+    );
+  }
+
+  return (
+    <GlassCard
+      title="Complete This Stage"
+      subtitle={`Recording this date closes ${meta.title} and unlocks the next stage.`}
+      icon={Flag}
+    >
+      {!allowed ? (
+        <div className="flex items-center gap-3 rounded-xl bg-slate-50/80 p-4">
+          <Lock className="h-5 w-5 text-slate-500" />
+          <p className="text-sm text-slate-500">Your role cannot record the completion date for this stage.</p>
+        </div>
+      ) : (
+        <>
+          {targetDate && (
+            <p className="mb-4 rounded-lg bg-brand-light/60 px-3 py-2 text-xs text-slate-600">
+              Target for this stage: <strong className="text-slate-800">{targetDate}</strong>
+            </p>
+          )}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Input
+              label={meta.completionLabel}
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+            />
+            {isApprovalStage && (
+              <Select
+                label="Approval status"
+                options={APPROVAL_STATUSES}
+                value={status}
+                onChange={(e) => setStatus(e.target.value)}
+              />
+            )}
+          </div>
+          <TextArea
+            className="mt-3"
+            label={isApprovalStage ? 'Conditions / remarks' : 'Note (optional)'}
+            rows={2}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+          />
+          <div className="mt-4 flex justify-end">
+            <Button variant="success" icon={Flag} disabled={!date || busy} onClick={submit}>
+              {busy ? 'Recording…' : isApprovalStage ? 'Record Approval' : 'Record & Complete Stage'}
+            </Button>
+          </div>
+        </>
+      )}
+    </GlassCard>
+  );
+}

@@ -1,0 +1,613 @@
+import { useEffect, useState } from 'react';
+import { useParams, Link } from 'react-router-dom';
+import {
+  Layers,
+  Plus,
+  ChevronRight,
+  FileClock,
+  MapPin,
+  AlertCircle,
+  Pencil,
+  Trash2,
+  CalendarRange,
+  FileCheck2,
+} from 'lucide-react';
+import { getProjectById } from '../data/mockProjects';
+import { useStore, submissionKeyOf } from '../store/useStore';
+import { can, ACTIONS } from '../lib/permissions';
+import clsx from 'clsx';
+import { submissionStatus } from '../lib/submissionStatus';
+import { stageStatus } from '../lib/stageMachine';
+import { daysRemaining } from '../lib/sla';
+import ApprovalRegisterPanel from '../components/ApprovalRegisterPanel';
+import { PACKAGE_TYPES, OTHERS_PACKAGE, TARGET_DATES, STAGE_ORDER } from '../models/schema';
+import { Badge, Button, EmptyState, GlassCard, Input, Modal, Select } from '../components/ui';
+
+// Submission naming follows the statutory convention; "Major Amendment" is a
+// flag rather than a name because it changes the SLA window, not the label.
+//
+// The number belongs to the BUILDING's history with the authority, not to ours —
+// taking over a job part-way means our first submission may already be the 2nd
+// Amendment, so the list never assumes a starting point (see ADR 0001).
+const SUBMISSION_TYPES = [
+  '1st Submission',
+  '1st Amendment',
+  '2nd Amendment',
+  '3rd Amendment',
+  '4th Amendment',
+  '5th Amendment',
+  '6th Amendment',
+  '7th Amendment',
+  '8th Amendment',
+  '9th Amendment',
+  '10th Amendment',
+];
+
+// The number advances only after an Approval. A Disapproval or Withdrawal is
+// followed by another go at the SAME number, distinguished by its attempt —
+// "5th Amendment (2nd attempt)". The name stays the unique identifier.
+const ATTEMPTS = ['1st attempt', '2nd attempt', '3rd attempt', '4th attempt', '5th attempt'];
+
+export function submissionName(type, attempt) {
+  return attempt === ATTEMPTS[0] ? type : `${type} (${attempt})`;
+}
+
+function PackageModal({ open, onClose, onSave, existing }) {
+  const [type, setType] = useState(existing?.type || PACKAGE_TYPES[0]);
+  const [customName, setCustomName] = useState(existing?.type === OTHERS_PACKAGE ? existing.name : '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const isOthers = type === OTHERS_PACKAGE;
+  const valid = isOthers ? customName.trim().length > 0 : true;
+
+  const save = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await onSave({ type, name: isOthers ? customName.trim() : type });
+      onClose();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      open={open}
+      title={existing ? 'Edit Submission Package' : 'Add Submission Package'}
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button disabled={!valid || busy} onClick={save}>
+            {busy ? 'Saving…' : existing ? 'Save Changes' : 'Add Package'}
+          </Button>
+        </>
+      }
+    >
+      <Select
+        label="Scope of works"
+        options={PACKAGE_TYPES}
+        value={type}
+        onChange={(e) => setType(e.target.value)}
+        className="mb-4"
+      />
+      {isOthers && (
+        <Input
+          label="Specify package name"
+          placeholder="e.g. Temporary Access Road"
+          value={customName}
+          onChange={(e) => setCustomName(e.target.value)}
+        />
+      )}
+      {error && <p className="mt-3 text-xs text-status-red">{error}</p>}
+    </Modal>
+  );
+}
+
+function AddSubmissionModal({ open, onClose, pkg, existingNames = [], onCreate }) {
+  const [type, setType] = useState(SUBMISSION_TYPES[0]);
+  const [attempt, setAttempt] = useState(ATTEMPTS[0]);
+  const [major, setMajor] = useState(false);
+  const [externalDesigner, setExternalDesigner] = useState(false);
+  const [externalDesignerName, setExternalDesignerName] = useState('');
+  const [targets, setTargets] = useState({
+    targetDraftDate: '',
+    targetExternalDate: '',
+    targetAuthorityDate: '',
+  });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const setTarget = (key, value) => setTargets((t) => ({ ...t, [key]: value }));
+  const allDates = TARGET_DATES.every((d) => targets[d.key]);
+
+  const name = submissionName(type, attempt);
+  const duplicate = existingNames.includes(name);
+
+  // Picking a number that has already been tried moves the attempt on for you —
+  // the usual reason to reuse a number is that the last one was not approved.
+  const pickType = (next) => {
+    setType(next);
+    const free = ATTEMPTS.find((a) => !existingNames.includes(submissionName(next, a)));
+    setAttempt(free || ATTEMPTS[0]);
+  };
+
+  // Dates must run in workflow order, otherwise the plan is nonsense.
+  const outOfOrder =
+    (targets.targetDraftDate &&
+      targets.targetExternalDate &&
+      targets.targetExternalDate < targets.targetDraftDate) ||
+    (targets.targetExternalDate &&
+      targets.targetAuthorityDate &&
+      targets.targetAuthorityDate < targets.targetExternalDate);
+
+  const create = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await onCreate({
+        name,
+        majorAmendment: major,
+        targets,
+        externalDesigner: externalDesigner ? externalDesignerName.trim() : '',
+      });
+      onClose();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      open={open}
+      title={`Add Submission — ${pkg?.name || ''}`}
+      onClose={onClose}
+      width="max-w-2xl"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button disabled={!allDates || outOfOrder || duplicate || busy} onClick={create}>
+            {busy ? 'Creating…' : 'Create Submission'}
+          </Button>
+        </>
+      }
+    >
+      <div className="mb-1 grid gap-4 sm:grid-cols-2">
+        <Select
+          label="Submission type"
+          options={SUBMISSION_TYPES}
+          value={type}
+          onChange={(e) => pickType(e.target.value)}
+        />
+        <Select
+          label="Attempt"
+          options={ATTEMPTS}
+          value={attempt}
+          onChange={(e) => setAttempt(e.target.value)}
+        />
+      </div>
+      <p className="mb-4 text-xs text-slate-500">
+        Will be named <strong className="text-slate-700">{name}</strong>. The number advances only after an
+        Approval — a disapproved or withdrawn submission comes back as another attempt at the same number.
+      </p>
+      {duplicate && (
+        <p className="-mt-3 mb-4 text-xs text-status-red">
+          {name} already exists in this package — choose another attempt.
+        </p>
+      )}
+
+      <label className="mb-3 flex items-start gap-2.5 rounded-lg bg-white/60 p-3">
+        <input
+          type="checkbox"
+          checked={major}
+          onChange={(e) => setMajor(e.target.checked)}
+          className="mt-0.5 h-4 w-4 rounded border-slate-300 text-brand focus:ring-brand"
+        />
+        <span className="text-xs leading-relaxed text-slate-600">
+          <strong className="text-slate-800">Major Amendment</strong> — extends the statutory review window to 2
+          months (same as a 1st Submission).
+        </span>
+      </label>
+
+      <div className="mb-5 rounded-lg bg-white/60 p-3">
+        <label className="flex items-start gap-2.5">
+          <input
+            type="checkbox"
+            checked={externalDesigner}
+            onChange={(e) => {
+              setExternalDesigner(e.target.checked);
+              if (!e.target.checked) setExternalDesignerName('');
+            }}
+            className="mt-0.5 h-4 w-4 rounded border-slate-300 text-brand focus:ring-brand"
+          />
+          <span className="text-xs leading-relaxed text-slate-600">
+            <strong className="text-slate-800">External Designer Engaged</strong> — this submission uses an outside
+            consultant or freelance designer. Defaults to none.
+          </span>
+        </label>
+        {externalDesigner && (
+          <Input
+            className="mt-2"
+            placeholder="Name of the external designer / consultant / freelancer…"
+            value={externalDesignerName}
+            onChange={(e) => setExternalDesignerName(e.target.value)}
+          />
+        )}
+      </div>
+
+      <div className="rounded-xl border border-white/70 bg-white/50 p-4">
+        <h4 className="mb-1 flex items-center gap-1.5 text-sm font-bold text-slate-800">
+          <CalendarRange className="h-4 w-4 text-brand" />
+          Target Dates
+        </h4>
+        <p className="mb-4 text-xs text-slate-500">
+          The plan for this submission. Actual dates are recorded at each stage’s completion node — the gap
+          between the two is the delay signal.
+        </p>
+        <div className="space-y-3">
+          {TARGET_DATES.map((d) => (
+            <div key={d.key}>
+              <Input
+                label={d.label}
+                type="date"
+                value={targets[d.key]}
+                onChange={(e) => setTarget(d.key, e.target.value)}
+              />
+              <p className="mt-1 text-[11px] leading-relaxed text-slate-500">{d.hint}</p>
+            </div>
+          ))}
+        </div>
+        <p className="mt-4 rounded-lg bg-brand-light/60 p-2.5 text-[11px] leading-relaxed text-slate-600">
+          The Approval date is not a target you set — it is calculated as the{' '}
+          <strong>actual</strong> Authority Submission date + {major ? '2 months (Major Amendment)' : '1 month, or 2 months for a 1st Submission / Major Amendment'}.
+        </p>
+      </div>
+
+      {outOfOrder && (
+        <p className="mt-3 text-xs text-status-red">
+          Target dates must run in order: Draft → External → Authority.
+        </p>
+      )}
+      {error && <p className="mt-3 text-xs text-status-red">{error}</p>}
+    </Modal>
+  );
+}
+
+export default function ProjectDetail() {
+  const { projectId } = useParams();
+  const project = getProjectById(projectId);
+
+  const role = useStore((s) => s.role);
+  const loadPackages = useStore((s) => s.loadPackages);
+  const addPackage = useStore((s) => s.addPackage);
+  const updatePackage = useStore((s) => s.updatePackage);
+  const deletePackage = useStore((s) => s.deletePackage);
+  const addSubmission = useStore((s) => s.addSubmission);
+  const loadProjectSubmissionStates = useStore((s) => s.loadProjectSubmissionStates);
+  const doc = useStore((s) => s.projectPackages[projectId]);
+  const submissionStates = useStore((s) => s.submissions);
+
+  const [pkgModal, setPkgModal] = useState(null); // { editing?: pkg }
+  const [subModal, setSubModal] = useState(null); // pkg
+  const [confirmDelete, setConfirmDelete] = useState(null); // pkg
+
+  // Packages first, then every submission's state so each row can show where it
+  // stands (in progress, or the outcome it finished on).
+  useEffect(() => {
+    loadPackages(projectId).then(() => loadProjectSubmissionStates(projectId));
+  }, [projectId, loadPackages, loadProjectSubmissionStates]);
+
+  if (!project) {
+    return (
+      <div className="py-20 text-center">
+        <AlertCircle className="mx-auto mb-4 h-12 w-12 text-slate-300" />
+        <h2 className="text-xl font-bold text-slate-700">Project Not Found</h2>
+        <Link to="/" className="mt-2 inline-block text-brand hover:underline">
+          Return to Dashboard
+        </Link>
+      </div>
+    );
+  }
+
+  const packages = doc?.packages || [];
+  const submissionsOf = (packageId) => doc?.submissions?.[packageId] || [];
+  const allowManage = can(role, ACTIONS.MANAGE);
+
+  return (
+    <div className="space-y-6">
+      <nav className="flex items-center gap-2 text-sm text-slate-500">
+        <Link to="/" className="hover:text-brand">
+          Dashboard
+        </Link>
+        <ChevronRight className="h-4 w-4" />
+        <span className="font-medium text-slate-800">{project.id}</span>
+      </nav>
+
+      <GlassCard>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl font-bold text-slate-800">{project.name}</h1>
+            <Badge tone={project.type === 'Tender' ? 'amber' : 'blue'}>{project.type}</Badge>
+          </div>
+          <Link to={`/project/${project.id}/audit`}>
+            <Button variant="secondary" icon={FileCheck2}>
+              ISO 9001 Audit
+            </Button>
+          </Link>
+        </div>
+        <p className="max-w-3xl text-sm text-slate-600">{project.description}</p>
+        <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-xs text-slate-500">
+          <span>
+            <strong className="text-slate-700">Client:</strong> {project.client || '—'}
+          </span>
+          <span>
+            <strong className="text-slate-700">Consultant:</strong> {project.consultant || '—'}
+          </span>
+          <span>
+            <strong className="text-slate-700">Period:</strong> {project.commencementDate || '—'} →{' '}
+            {project.completionDate || '—'}
+          </span>
+          {project.googleMapLink && (
+            <a
+              href={project.googleMapLink}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 font-medium text-brand hover:underline"
+            >
+              <MapPin className="h-3.5 w-3.5" />
+              Map
+            </a>
+          )}
+        </div>
+      </GlassCard>
+
+      {/* Authority decisions across the whole project — sits between the project
+          profile and the packages, at project level rather than inside the ISO
+          9001 audit set. Collapsed by default so it stays an entry point. */}
+      <ApprovalRegisterPanel project={project} packages={packages} />
+
+      <div className="flex items-center justify-between">
+        <h2 className="flex items-center gap-2 text-lg font-bold text-slate-800">
+          <Layers className="h-5 w-5 text-brand" />
+          Submission Packages
+          {packages.length > 0 && <Badge tone="slate">{packages.length}</Badge>}
+        </h2>
+        {allowManage && (
+          <Button icon={Plus} onClick={() => setPkgModal({})}>
+            Add Package
+          </Button>
+        )}
+      </div>
+
+      {packages.length === 0 ? (
+        <EmptyState
+          icon={Layers}
+          title="No submission package selected for this project."
+          hint={
+            allowManage
+              ? 'Use “Add Package” to choose the scopes of works this project actually runs.'
+              : 'The Design Team has not selected any package yet.'
+          }
+        />
+      ) : (
+        <div className="space-y-4">
+          {packages.map((pkg) => {
+            const subs = submissionsOf(pkg.id);
+            return (
+              <GlassCard key={pkg.id} className="p-0">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/60 px-6 py-4">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="font-bold tracking-tight text-slate-800">{pkg.name}</h3>
+                    {pkg.type === OTHERS_PACKAGE && <Badge tone="amber">Custom</Badge>}
+                    <Badge tone="slate">
+                      {subs.length} submission{subs.length === 1 ? '' : 's'}
+                    </Badge>
+                    {/* How far this package has got, without opening it. */}
+                    {(() => {
+                      const done = subs.filter((x) =>
+                        submissionStatus(submissionStates[submissionKeyOf(project.id, pkg.id, x.id)]).done
+                      ).length;
+                      return done > 0 ? <Badge tone="green">{done} concluded</Badge> : null;
+                    })()}
+                  </div>
+                  {allowManage && (
+                    <div className="flex items-center gap-2">
+                      <Button size="sm" variant="ghost" icon={Pencil} onClick={() => setPkgModal({ editing: pkg })}>
+                        Edit
+                      </Button>
+                      <Button size="sm" variant="ghost" icon={Trash2} onClick={() => setConfirmDelete(pkg)}>
+                        Delete
+                      </Button>
+                      <Button size="sm" icon={Plus} onClick={() => setSubModal(pkg)}>
+                        Add Submission
+                      </Button>
+                    </div>
+                  )}
+                </div>
+                {subs.length === 0 ? (
+                  <p className="px-6 py-8 text-center text-xs text-slate-500">
+                    No submission started for this package yet.
+                  </p>
+                ) : (
+                  <ul className="divide-y divide-white/60">
+                    {subs.map((s, i) => {
+                      const state = submissionStates[submissionKeyOf(project.id, pkg.id, s.id)];
+                      const st = submissionStatus(state);
+                      const left = state?.deadline ? daysRemaining(state.deadline) : null;
+                      const late = !st.done && left !== null && left < 0;
+                      const soon = !st.done && left !== null && left >= 0 && left <= 7;
+                      return (
+                        <li key={s.id}>
+                          <Link
+                            to={`/project/${project.id}/package/${pkg.id}/submission/${s.id}`}
+                            className="group flex flex-wrap items-center gap-4 px-6 py-4 transition hover:bg-white/50"
+                          >
+                            <span className="w-6 shrink-0 text-xs font-bold tabular-nums text-slate-500">
+                              {String(i + 1).padStart(2, '0')}
+                            </span>
+                            <span
+                              className={clsx(
+                                'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition',
+                                st.done
+                                  ? 'bg-emerald-50 text-status-green'
+                                  : 'bg-brand-light text-brand group-hover:bg-brand group-hover:text-white'
+                              )}
+                            >
+                              <FileClock className="h-5 w-5" />
+                            </span>
+
+                            <div className="min-w-[12rem] flex-1">
+                              <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-800 group-hover:text-brand">
+                                {s.name}
+                                {s.majorAmendment && <Badge tone="amber">Major</Badge>}
+                                {s.externalDesigner && <Badge tone="blue">External Designer</Badge>}
+                              </p>
+                              {/* Stage progress, so the row says how far along it is
+                                  without being opened. */}
+                              <div className="mt-1.5 flex items-center gap-1.5">
+                                {STAGE_ORDER.map((n) => {
+                                  const stat = stageStatus(state, n);
+                                  return (
+                                    <span
+                                      key={n}
+                                      title={`Stage ${n}: ${stat}`}
+                                      className={clsx(
+                                        'h-1.5 w-6 rounded-full',
+                                        stat === 'complete'
+                                          ? 'bg-status-green'
+                                          : stat === 'active'
+                                            ? 'bg-brand'
+                                            : 'bg-slate-200'
+                                      )}
+                                    />
+                                  );
+                                })}
+                                <span className="ml-1 text-[11px] text-slate-500">
+                                  {st.done ? st.label : `Stage ${st.stage}`}
+                                </span>
+                              </div>
+                              {s.externalDesigner && (
+                                <p className="mt-1 text-[11px] text-slate-500">{s.externalDesigner}</p>
+                              )}
+                            </div>
+
+                            {/* Target dates aligned as a set, not run together in prose. */}
+                            <dl className="hidden shrink-0 grid-cols-3 gap-x-5 text-center lg:grid">
+                              {[
+                                ['Draft', s.targetDraftDate],
+                                ['External', s.targetExternalDate],
+                                ['Authority', s.targetAuthorityDate],
+                              ].map(([label, date]) => (
+                                <div key={label}>
+                                  <dt className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                                    {label}
+                                  </dt>
+                                  <dd className="text-xs tabular-nums text-slate-700">{date || '—'}</dd>
+                                </div>
+                              ))}
+                            </dl>
+
+                            <div className="ml-auto flex shrink-0 items-center gap-3">
+                              <div className="text-right">
+                                <Badge tone={late ? 'red' : st.tone}>{st.label}</Badge>
+                                {st.done && st.date && (
+                                  <p className="mt-1 text-[11px] text-slate-500">Concluded {st.date}</p>
+                                )}
+                                {late && (
+                                  <p className="mt-1 text-[11px] font-semibold text-status-red">
+                                    {Math.abs(left)} day{Math.abs(left) === 1 ? '' : 's'} overdue
+                                  </p>
+                                )}
+                                {soon && (
+                                  <p className="mt-1 text-[11px] font-semibold text-amber-600">
+                                    Due in {left} day{left === 1 ? '' : 's'}
+                                  </p>
+                                )}
+                              </div>
+                              <ChevronRight className="h-5 w-5 text-slate-500 transition group-hover:translate-x-0.5 group-hover:text-brand" />
+                            </div>
+                          </Link>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </GlassCard>
+            );
+          })}
+        </div>
+      )}
+
+      {pkgModal && (
+        <PackageModal
+          open
+          existing={pkgModal.editing}
+          onClose={() => setPkgModal(null)}
+          onSave={(payload) =>
+            pkgModal.editing
+              ? updatePackage(projectId, pkgModal.editing.id, payload)
+              : addPackage(projectId, payload)
+          }
+        />
+      )}
+
+      {subModal && (
+        <AddSubmissionModal
+          open
+          pkg={subModal}
+          existingNames={submissionsOf(subModal.id).map((s) => s.name)}
+          onClose={() => setSubModal(null)}
+          onCreate={(payload) => addSubmission(projectId, subModal.id, payload)}
+        />
+      )}
+
+      {confirmDelete && (
+        <Modal
+          open
+          title="Delete Submission Package"
+          onClose={() => setConfirmDelete(null)}
+          footer={
+            <>
+              <Button variant="secondary" onClick={() => setConfirmDelete(null)}>
+                Cancel
+              </Button>
+              <Button
+                variant="danger"
+                onClick={async () => {
+                  await deletePackage(projectId, confirmDelete.id);
+                  setConfirmDelete(null);
+                }}
+              >
+                Delete Package
+              </Button>
+            </>
+          }
+        >
+          <p className="text-sm text-slate-700">
+            Delete <strong>{confirmDelete.name}</strong> from {project.id}?
+          </p>
+          {submissionsOf(confirmDelete.id).length > 0 && (
+            <div className="mt-3 flex gap-3 rounded-lg border border-red-200 bg-red-50/80 p-3">
+              <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-status-red" />
+              <p className="text-xs leading-relaxed text-red-800">
+                This package still holds{' '}
+                <strong>{submissionsOf(confirmDelete.id).length} submission(s)</strong>. Deleting it removes them
+                from the list along with their target dates. Files already uploaded to Drive are not deleted.
+              </p>
+            </div>
+          )}
+        </Modal>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,339 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, Save, Loader2, Copy, ClipboardList } from 'lucide-react';
+import clsx from 'clsx';
+import { useStore } from '../../store/useStore';
+import { can, ACTIONS } from '../../lib/permissions';
+import { CHECKLIST_TEMPLATES } from '../../models/checklistTemplates';
+import { normalizeChecklists, buildSheet, putSheet, getSheet, completionOf } from '../../models/checklist';
+import { signatoriesFor, backfillSignatories } from '../../lib/signatories';
+import PrintableSheet from './PrintableSheet';
+import { Badge, Button, EmptyState } from '../ui';
+
+// ---------------------------------------------------------------------------
+// One BD design-submission checklist, laid out as the controlled form: lettered
+// sections, printed rows, and a tick (or a free-text "Others") per entry.
+//
+// The submission picker is here rather than in AuditView because a checklist is
+// per SUBMISSION, while every other audit page is per project.
+// ---------------------------------------------------------------------------
+
+const boxClass =
+  'h-4 w-4 shrink-0 rounded border-slate-300 bg-sky-50 text-brand focus:ring-brand disabled:opacity-60';
+const textClass =
+  'min-w-0 flex-1 border-b border-slate-300 bg-sky-50 px-1.5 py-0.5 text-[12px] outline-none focus:border-brand disabled:opacity-60';
+
+export default function ChecklistSheet({ project, pkg, submissions = [], initialSubmissionId = null }) {
+  const role = useStore((s) => s.role);
+  const getAuditDoc = useStore((s) => s.getAuditDoc);
+  const loadAuditDoc = useStore((s) => s.loadAuditDoc);
+  const saveAuditDoc = useStore((s) => s.saveAuditDoc);
+  const setAuditDirty = useStore((s) => s.setAuditDirty);
+  const setAuditSaveHandler = useStore((s) => s.setAuditSaveHandler);
+  const pushNotification = useStore((s) => s.pushNotification);
+
+  const pkgType = pkg.type;
+  const template = CHECKLIST_TEMPLATES[pkgType];
+
+  const cached = getAuditDoc(project.id, 'checklist');
+  const [doc, setDoc] = useState(() => normalizeChecklists(cached));
+  const [loaded, setLoaded] = useState(!!cached);
+  const [active, setActive] = useState(initialSubmissionId || submissions[0]?.id || null);
+  const [sheet, setSheet] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [savedTick, setSavedTick] = useState(false);
+  const [dirty, setDirty] = useState(false);
+
+  const editable = can(role, ACTIONS.MANAGE);
+
+  const docRef = useRef(doc);
+  docRef.current = doc;
+  const sheetRef = useRef(sheet);
+  sheetRef.current = sheet;
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+
+  // Render from cache, always revalidate; unsaved edits win over a late response.
+  useEffect(() => {
+    let alive = true;
+    loadAuditDoc(project.id, 'checklist').then((d) => {
+      if (!alive || dirtyRef.current) return;
+      setDoc(normalizeChecklists(d));
+      setLoaded(true);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [project.id, loadAuditDoc]);
+
+  useEffect(() => {
+    if (!submissions.length) return;
+    if (!submissions.some((s) => s.id === active)) setActive(submissions[0].id);
+  }, [submissions, active]);
+
+  // Rebuild the working sheet whenever the target submission or the doc changes.
+  useEffect(() => {
+    if (!loaded || !active) return;
+    const sub = submissions.find((s) => s.id === active);
+    if (!sub) return;
+    const names = signatoriesFor(project);
+    const built = buildSheet(doc, {
+      pkgType,
+      submissionId: sub.id,
+      submissionName: sub.name,
+      projectName: project.formalName || project.description || '',
+      projectId: project.id,
+      issueDate: sub.targetAuthorityDate || '',
+      signatories: names,
+    });
+    // Sheets saved before the names were derived still hold blanks; fill them.
+    const { block, changed } = backfillSignatories(built.footer || {}, names, 'checkedBy');
+    setSheet(changed ? { ...built, footer: block } : built);
+    // Deliberately NOT marked dirty: the backfill only fills blanks, and
+    // flagging it would prompt "unsaved changes" merely for opening a page.
+    // The names render every time regardless, and persist on the next save.
+    setDirty(false);
+  }, [loaded, active, doc, pkgType, submissions, project]);
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const next = putSheet(docRef.current, pkgType, active, sheetRef.current);
+      await saveAuditDoc(project.id, 'checklist', next);
+      setDoc(normalizeChecklists(next));
+      setDirty(false);
+      setAuditDirty(false);
+      setSavedTick(true);
+      setTimeout(() => setSavedTick(false), 2500);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const touch = () => {
+    setDirty(true);
+    setAuditDirty(true);
+    setAuditSaveHandler(() => save);
+  };
+  const setTick = (id, v) => {
+    setSheet((s) => ({ ...s, ticks: { ...s.ticks, [id]: v } }));
+    touch();
+  };
+  const setText = (id, v) => {
+    setSheet((s) => ({ ...s, texts: { ...s.texts, [id]: v } }));
+    touch();
+  };
+  const setHeader = (patch) => {
+    setSheet((s) => ({ ...s, header: { ...s.header, ...patch } }));
+    touch();
+  };
+  const setFooter = (patch) => {
+    setSheet((s) => ({ ...s, footer: { ...s.footer, ...patch } }));
+    touch();
+  };
+
+  const progress = useMemo(() => (sheet ? completionOf(pkgType, sheet) : null), [sheet, pkgType]);
+
+  if (!template) return null;
+  if (!submissions.length) {
+    return (
+      <div className="glass-panel p-6">
+        <EmptyState
+          icon={ClipboardList}
+          title={`No submission in ${pkg.name} yet.`}
+          hint="A checklist is filled per submission, so add one first."
+        />
+      </div>
+    );
+  }
+  if (!loaded || !sheet) return <p className="text-sm text-slate-500">Loading checklist…</p>;
+
+  const dis = !editable;
+  const savedAlready = !!getSheet(doc, pkgType, active)?.savedAt;
+
+  return (
+    <div className="glass-panel overflow-hidden p-0">
+      <div className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-white/60 px-5 py-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {submissions.map((s) => {
+            const done = !!getSheet(doc, pkgType, s.id)?.savedAt;
+            return (
+              <button
+                key={s.id}
+                onClick={() => setActive(s.id)}
+                className={clsx(
+                  'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition',
+                  active === s.id ? 'bg-brand text-white' : 'bg-white/70 text-slate-600 hover:bg-white'
+                )}
+              >
+                {s.name}
+                {done && <Check className={clsx('h-3 w-3', active === s.id ? 'text-white' : 'text-status-green')} />}
+              </button>
+            );
+          })}
+        </div>
+        <div className="flex items-center gap-3">
+          {progress && (
+            <Badge tone={progress.done === progress.total ? 'green' : 'slate'}>
+              {progress.done}/{progress.total} ticked
+            </Badge>
+          )}
+          {savedTick && (
+            <span className="inline-flex items-center gap-1 text-xs font-semibold text-status-green">
+              <Check className="h-4 w-4" /> Saved
+            </span>
+          )}
+          {editable && (
+            <Button size="sm" icon={saving ? Loader2 : Save} disabled={saving} onClick={save}>
+              {saving ? 'Saving…' : 'Save'}
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {sheet.copiedFrom && !savedAlready && (
+        <div className="no-print mx-5 mt-4 flex gap-2 rounded-lg bg-brand-light/60 p-3">
+          <Copy className="mt-0.5 h-4 w-4 shrink-0 text-brand" />
+          <p className="text-[11px] leading-relaxed text-slate-600">
+            Pre-filled from <strong>{sheet.copiedFrom.label}</strong>, the last saved {pkg.name} checklist. Edit
+            anything that changed, then Save — nothing is stored until you do.
+          </p>
+        </div>
+      )}
+
+      {/* A4-ish sheet, print-oriented like the other audit pages. */}
+      <div className="overflow-x-auto p-5">
+        <div className="a4-page mx-auto min-w-[46rem] max-w-4xl bg-white p-8 font-serif text-slate-900 shadow-sm">
+          <PrintableSheet
+            header={
+              <>
+                <div className="flex items-start justify-between gap-4">
+                  <h3 className="text-[15px] font-bold">{template.title}</h3>
+                  <input
+                    className="w-56 border-b border-slate-300 bg-sky-50 px-1.5 py-0.5 text-right text-[12px] outline-none focus:border-brand"
+                    value={sheet.header.submissionLabel || ''}
+                    disabled={dis}
+                    onChange={(e) => setHeader({ submissionLabel: e.target.value })}
+                  />
+                </div>
+
+                <div className="mt-4 space-y-1.5 pb-3">
+                  <div className="flex items-start gap-2 text-[12px]">
+                    <span className="w-24 shrink-0 pt-1">Project :</span>
+                    <textarea
+                      rows={2}
+                      className="flex-1 resize-none border-b border-slate-300 bg-sky-50 px-1.5 py-0.5 text-[12px] outline-none focus:border-brand"
+                      value={sheet.header.projectName || ''}
+                      disabled={dis}
+                      onChange={(e) => setHeader({ projectName: e.target.value })}
+                    />
+                    <span className="w-14 shrink-0 pt-1">Date :</span>
+                    <input
+                      type="date"
+                      className="w-36 shrink-0 border-b border-slate-300 bg-sky-50 px-1.5 py-0.5 text-[12px] outline-none focus:border-brand"
+                      value={sheet.header.date || ''}
+                      disabled={dis}
+                      onChange={(e) => setHeader({ date: e.target.value })}
+                    />
+                  </div>
+                  <div className="flex items-center gap-2 text-[12px]">
+                    <span className="w-24 shrink-0">Project No. :</span>
+                    <span className="font-semibold">{project.id}</span>
+                  </div>
+                </div>
+              </>
+            }
+          >
+          <div className="mt-5 space-y-2">
+            {template.blocks.map((b, i) => {
+              if (b.type === 'section') {
+                return (
+                  <div key={i} className="mt-4 flex gap-2 text-[13px] font-bold">
+                    <span className="w-5 shrink-0">{b.letter}</span>
+                    <span>{b.title}</span>
+                  </div>
+                );
+              }
+              if (b.type === 'subheading') {
+                return (
+                  <p key={i} className="mt-4 text-[12px] font-semibold underline">
+                    {b.title}
+                  </p>
+                );
+              }
+              if (b.type === 'note') {
+                return (
+                  <p key={i} className="pl-7 text-[11px] italic text-slate-500">
+                    {b.title}
+                  </p>
+                );
+              }
+              if (b.type === 'aside') {
+                return (
+                  <p key={i} className="mt-2 pl-7 text-[12px] font-semibold">
+                    {b.title}
+                  </p>
+                );
+              }
+              return (
+                <div key={i} className="flex flex-wrap items-center gap-x-4 gap-y-1 pl-7 text-[12px]">
+                  {b.group && <span className="shrink-0 font-semibold">{b.group}</span>}
+                  {b.items.map((it) =>
+                    it.text ? (
+                      <span key={it.id} className="flex min-w-[16rem] flex-1 items-center gap-1.5">
+                        <input
+                          type="checkbox"
+                          className={boxClass}
+                          checked={!!sheet.ticks[it.id]}
+                          disabled={dis}
+                          onChange={(e) => setTick(it.id, e.target.checked)}
+                        />
+                        <span className="shrink-0">Others :</span>
+                        <input
+                          className={textClass}
+                          value={sheet.texts[it.id] || ''}
+                          disabled={dis}
+                          onChange={(e) => setText(it.id, e.target.value)}
+                        />
+                      </span>
+                    ) : (
+                      <label key={it.id} className="flex items-center gap-1.5">
+                        <input
+                          type="checkbox"
+                          className={boxClass}
+                          checked={!!sheet.ticks[it.id]}
+                          disabled={dis}
+                          onChange={(e) => setTick(it.id, e.target.checked)}
+                        />
+                        {it.label}
+                      </label>
+                    )
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="mt-8 flex flex-wrap items-end gap-6 border-t border-slate-300 pt-4 text-[12px]">
+            {[
+              ['Prepared by :', 'preparedBy'],
+              ['Checked by :', 'checkedBy'],
+              ['Approved by :', 'approvedBy'],
+            ].map(([label, key]) => (
+              <span key={key} className="flex items-end gap-2">
+                {label}
+                <input
+                  className="w-36 border-b border-slate-300 bg-sky-50 px-1.5 py-0.5 text-[12px] outline-none focus:border-brand"
+                  value={sheet.footer?.[key] || ''}
+                  disabled={dis}
+                  onChange={(e) => setFooter({ [key]: e.target.value })}
+                />
+              </span>
+            ))}
+          </div>
+          <p className="mt-4 text-[11px] text-slate-500">{project.companyNameEnglish || ''}</p>
+          </PrintableSheet>
+        </div>
+      </div>
+    </div>
+  );
+}
