@@ -1,0 +1,18 @@
+{
+  // Static-asset-only Worker: there is no server code, Cloudflare just serves
+  // the Vite build. `npx wrangler deploy` reads this file.
+  //
+  // Deliberately NO `vars` block. The app picks its storage backend from
+  // VITE_GAS_API_URL at BUILD time (src/services/storage/index.js) — leaving it
+  // unset is what makes a deployment run on LocalProvider (IndexedDB), so each
+  // tester gets an isolated sandbox and nobody can reach the real Drive/Sheet.
+  // Adding the GAS URL here would not just be useless, it would defeat that.
+  "name": "design-flow",
+  "compatibility_date": "2026-07-31",
+  "assets": {
+    "directory": "./dist",
+    // The app uses HashRouter, so every route is served from /index.html
+    // anyway; this only covers a stray deep link.
+    "not_found_handling": "single-page-application"
+  }
+}
