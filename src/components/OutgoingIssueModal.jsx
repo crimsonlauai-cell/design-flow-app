@@ -4,6 +4,7 @@ import { RECORD_TYPES, DOC_TYPES, STAGES } from '../models/schema';
 import { useStore } from '../store/useStore';
 import { getStorage, base64ToBytes } from '../services/storage';
 import { extractDrawingsSmart } from '../lib/drawingExtract';
+import { extractReportCover } from '../lib/reportCover';
 import {
   REPORT_SHEET,
   normalizeRegister,
@@ -74,6 +75,7 @@ export default function OutgoingIssueModal({ project, pkg, submission, records, 
   const [visionNeeded, setVisionNeeded] = useState(false); // scan found, but no model to read it
   const [usedVision, setUsedVision] = useState(false);
   const [readProgress, setReadProgress] = useState('');
+  const [coverSource, setCoverSource] = useState(null); // 'text' | 'vision'
   const [drawings, setDrawings] = useState([]);
   const [register, setRegister] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -87,9 +89,9 @@ export default function OutgoingIssueModal({ project, pkg, submission, records, 
   const [dwgDate, setDwgDate] = useState(dwgRec?.keyDate || '');
   const [rptDate, setRptDate] = useState(rptRec?.keyDate || '');
 
-  // Report rows stay free text until real report PDFs exist to read a cover
-  // from — but the reference number and title follow the hand-written
-  // convention, so they are pre-filled rather than typed from scratch.
+  // Seeded from the naming convention, then overwritten by whatever the
+  // report's own cover says — the register should carry the reference the
+  // document actually bears, not one we derived.
   const [reportRows, setReportRows] = useState([]);
 
   useEffect(() => {
@@ -111,6 +113,45 @@ export default function OutgoingIssueModal({ project, pkg, submission, records, 
               ]
             : []
         );
+      }
+
+      // The convention above is only a fallback. What the register should carry
+      // is what the report itself says on its cover, so read page 1 and prefer
+      // that. Failure here is not worth surfacing — the seeded values stand.
+      if (rptRec?.fileUrl) {
+        try {
+          // A design report can be enormous — the real 1st Amendment sample is
+          // 179MB — and the storage layer has no way to ask for page 1 alone.
+          // Rather than let the dialog sit there, give up after a while and
+          // keep the conventional values.
+          const { base64 } = await Promise.race([
+            getStorage().fetchDocument(rptRec.fileUrl),
+            new Promise((_, reject) =>
+              setTimeout(() => reject(new Error('cover read timed out')), 45000)
+            ),
+          ]);
+          const { cover, source } = await extractReportCover(base64ToBytes(base64));
+          if (alive && cover && (cover.refNo || cover.title)) {
+            setCoverSource(source);
+            setReportRows((rows) =>
+              rows.map((r, i) =>
+                i === 0
+                  ? {
+                      ...r,
+                      refNo: cover.refNo || r.refNo,
+                      title: [cover.title, cover.submission && `(${cover.submission})`]
+                        .filter(Boolean)
+                        .join(' ') || r.title,
+                      // Read by sight is a guess; read from the text layer is not.
+                      flag: source === 'vision',
+                    }
+                  : r
+              )
+            );
+          }
+        } catch {
+          // Keep the conventional reference and title.
+        }
       }
 
       // No drawings is perfectly normal for a report-only issue.
@@ -148,7 +189,7 @@ export default function OutgoingIssueModal({ project, pkg, submission, records, 
     return () => {
       alive = false;
     };
-  }, [project.id, dwgRec?.fileUrl]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [project.id, dwgRec?.fileUrl, rptRec?.fileUrl]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const sheetKey = pkg.type || pkg.id;
   const dwgSheet = register?.sheets?.[sheetKey] || register?.sheets?.Others;
@@ -391,7 +432,12 @@ export default function OutgoingIssueModal({ project, pkg, submission, records, 
             />
           </div>
           <p className="mb-2 text-[11px] text-slate-500">
-            Report covers are typed in for now; the same reader will fill these once real report PDFs exist.
+            {coverSource === 'text' &&
+              'Reference and title read from the report’s own cover page — check them, then edit if the cover is wrong.'}
+            {coverSource === 'vision' &&
+              'The cover has no text layer, so it was read from the image — check every field before saving.'}
+            {!coverSource &&
+              'The report’s cover could not be read, so these follow the naming convention. Edit them to match the document.'}
           </p>
           <div className="space-y-1.5">
             <div className="flex gap-2 px-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
