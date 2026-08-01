@@ -3,7 +3,7 @@ import { Loader2, Save, Plus, X, ScanLine, AlertTriangle, Mail, PenLine, Stamp }
 import { RECORD_TYPES, DOC_TYPES, STAGES } from '../models/schema';
 import { useStore } from '../store/useStore';
 import { getStorage, base64ToBytes } from '../services/storage';
-import { extractDrawings, needsVision } from '../lib/drawingExtract';
+import { extractDrawingsSmart } from '../lib/drawingExtract';
 import {
   normalizeRecord,
   applyDecision,
@@ -58,7 +58,9 @@ export default function ApprovalRegisterModal({ project, pkg, submission, record
 
   const [reading, setReading] = useState(!!dwgRec?.fileUrl);
   const [readError, setReadError] = useState('');
-  const [visionNeeded, setVisionNeeded] = useState(false);
+  const [visionNeeded, setVisionNeeded] = useState(false); // scan found, but no model to read it
+  const [usedVision, setUsedVision] = useState(false);
+  const [readProgress, setReadProgress] = useState('');
   const [drawings, setDrawings] = useState([]);
   // The decision date: the letter's own date if it has one, else the completion date.
   const [issueDate, setIssueDate] = useState(letterRec?.keyDate || date || '');
@@ -78,9 +80,14 @@ export default function ApprovalRegisterModal({ project, pkg, submission, record
       }
       try {
         const { base64 } = await getStorage().fetchDocument(dwgRec.fileUrl);
-        const rows = await extractDrawings(base64ToBytes(base64));
+        // Text layer first; a scanned sheet falls back to reading the image.
+        const { rows, usedVision, modelMissing } = await extractDrawingsSmart(
+          base64ToBytes(base64),
+          { onProgress: (m) => alive && setReadProgress(m) }
+        );
         if (!alive) return;
-        setVisionNeeded(needsVision(rows));
+        setVisionNeeded(modelMissing);
+        setUsedVision(usedVision);
         setDrawings(
           rows.map((r) => ({
             drawingNo: r.drawingNo,
@@ -88,6 +95,8 @@ export default function ApprovalRegisterModal({ project, pkg, submission, record
             revision: r.revision,
             page: r.page,
             flag: r.needsReview,
+            reason: r.reviewReason,
+            source: r.source,
           }))
         );
       } catch (e) {
@@ -253,7 +262,7 @@ export default function ApprovalRegisterModal({ project, pkg, submission, record
       {reading && (
         <p className="flex items-center gap-2 py-6 text-sm text-slate-500">
           <Loader2 className="h-4 w-4 animate-spin" />
-          Reading the approved drawings…
+          {readProgress || 'Reading the approved drawings…'}
         </p>
       )}
       {!dwgRec && !reading && (
@@ -267,8 +276,18 @@ export default function ApprovalRegisterModal({ project, pkg, submission, record
         <div className="mb-3 flex gap-2 rounded-lg bg-amber-50 p-3">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
           <p className="text-xs text-amber-800">
-            This PDF has no text layer (scanned or image-only), so nothing could be read from it. Type the rows in
-            below.
+            This PDF is scanned or image-only, so there is no text to read — and the local model is not
+            reachable to read it by sight. Type the rows in below.
+          </p>
+        </div>
+      )}
+      {usedVision && (
+        <div className="mb-3 flex gap-2 rounded-lg bg-amber-50 p-3">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+          <p className="text-xs text-amber-800">
+            <strong>Read from the image.</strong> This PDF has no text layer, so the title blocks were read by
+            sight. That is far less reliable than a text layer — <strong>check every row against the drawing
+            before saving.</strong>
           </p>
         </div>
       )}
