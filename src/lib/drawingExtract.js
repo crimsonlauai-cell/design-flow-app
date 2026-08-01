@@ -185,6 +185,17 @@ export function needsVision(rows) {
 // and the region that worked is remembered for the remaining pages — a drawing
 // set shares one template, so page 2 onwards normally costs a single call.
 //
+// WHICH WAY UP is not fixed either, and consecutive pages of one set can differ
+// (SCL, 2026-08-01). Left uncorrected the damage is not a blank row: a sheet
+// turned 90 or 180 makes the model refuse, and at 270 it answered
+// "BD 34080822". So each angle is tried in turn as well, ordered by a cheap
+// orientation hint. Measured on a four-page scan turned 0/90/180/270: all four
+// pages located the block, upright pages read perfectly (3/3 agreement) while
+// the two turned pages misread the sheet number and lost the revision —
+// flagged, as designed, by a 2/3 agreement and the review marker. Sideways
+// scans are therefore usable but genuinely less reliable, which is one more
+// reason no vision row is ever presented as settled.
+//
 // Two things this deliberately does NOT do:
 //
 //   * Trust the model's own "found" flag on its own. Asked about a crop with no
@@ -287,22 +298,63 @@ async function pageRaster(page) {
   };
 }
 
-/** Cut one region out of the page bitmap, scaled down to `targetWidth`. */
-function cropToBase64(raster, box, targetWidth) {
-  const sx = Math.round(box[0] * raster.width);
-  const sy = Math.round(box[1] * raster.height);
-  const sw = Math.round((box[2] - box[0]) * raster.width);
-  const sh = Math.round((box[3] - box[1]) * raster.height);
+/**
+ * Where a region of the UPRIGHT sheet sits in a raster that still needs turning
+ * `deg` clockwise to become upright. Lets us crop the small area and rotate
+ * only that, instead of rotating a 17-megapixel page bitmap four times.
+ */
+function sourceBox(box, deg) {
+  const [u0, v0, u1, v1] = box;
+  switch (((deg % 360) + 360) % 360) {
+    case 90:
+      return [v0, 1 - u1, v1, 1 - u0];
+    case 180:
+      return [1 - u1, 1 - v1, 1 - u0, 1 - v0];
+    case 270:
+      return [1 - v1, u0, 1 - v0, u1];
+    default:
+      return box;
+  }
+}
 
-  const scale = Math.min(1, targetWidth / sw); // downscale only
+/**
+ * Cut one region out of the page bitmap and hand it over upright.
+ *
+ * Sheets are scanned at any angle, and consecutive pages of one set can differ
+ * (SCL, 2026-08-01). Measured: with the sheet turned 90 or 180 the model simply
+ * refuses, and at 270 it invented "BD 34080822" — so orientation is not
+ * cosmetic, it decides whether the answer is right, absent, or fiction.
+ */
+function cropToBase64(raster, box, targetWidth, deg = 0) {
+  const src = sourceBox(box, deg);
+  const sx = Math.round(src[0] * raster.width);
+  const sy = Math.round(src[1] * raster.height);
+  const sw = Math.round((src[2] - src[0]) * raster.width);
+  const sh = Math.round((src[3] - src[1]) * raster.height);
+
+  const turned = deg === 90 || deg === 270;
+  // After turning, the crop's width comes from sh.
+  const outW = turned ? sh : sw;
+  const outH = turned ? sw : sh;
+  // Cap BOTH sides. A vision model bills by area, so a tall strip left
+  // unconstrained on its long edge costs several times what the same title
+  // block costs when it is the right way up — the difference between a few
+  // seconds a page and a minute.
+  const scale = Math.min(1, targetWidth / outW, (targetWidth * 1.4) / outH);
+
   const out = document.createElement('canvas');
-  out.width = Math.round(sw * scale);
-  out.height = Math.round(sh * scale);
+  out.width = Math.round((turned ? sh : sw) * scale);
+  out.height = Math.round((turned ? sw : sh) * scale);
   const ctx = out.getContext('2d');
   ctx.imageSmoothingQuality = 'high';
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, out.width, out.height);
-  ctx.drawImage(raster.source, sx, sy, sw, sh, 0, 0, out.width, out.height);
+
+  ctx.translate(out.width / 2, out.height / 2);
+  ctx.rotate((deg * Math.PI) / 180);
+  const dw = sw * scale;
+  const dh = sh * scale;
+  ctx.drawImage(raster.source, sx, sy, sw, sh, -dw / 2, -dh / 2, dw, dh);
 
   // JPEG keeps the payload small; the title block is line art on white and
   // survives it, and a multi-megabyte base64 PNG per call is not worth it.
@@ -311,8 +363,61 @@ function cropToBase64(raster, box, targetWidth) {
   return b64;
 }
 
-async function askRegion(raster, box, width, signal) {
-  const image = cropToBase64(raster, box, width);
+const ORIENT_PROMPT = `This is a scanned engineering drawing sheet. It may have been scanned sideways or upside down.
+Look at the printed TEXT on the sheet.
+How many degrees CLOCKWISE must this image be rotated for the text to read normally, left to right?
+Reply ONLY as JSON: {"rotate":0} or {"rotate":90} or {"rotate":180} or {"rotate":270}
+No explanation, JSON only.`;
+
+/**
+ * A HINT at the page's orientation, never a decision.
+ *
+ * Measured 7/12 across three sheets at four angles: an upright sheet it calls
+ * upright every time, but it tends to answer "90" for anything sideways and
+ * often reads an upside-down sheet as upright. So the answer only reorders the
+ * angles we try — the read and the plausibility gate still decide.
+ */
+async function orientationHint(raster, signal) {
+  try {
+    const image = cropToBase64(raster, [0, 0, 1, 1], 800, 0);
+    const d = parseJson(await generate({
+      prompt: ORIENT_PROMPT,
+      images: [image],
+      options: { num_predict: 30 },
+      signal,
+    }));
+    const r = Number(d?.rotate);
+    return [0, 90, 180, 270].includes(r) ? r : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Angles to try, most promising first. */
+function angleOrder(hint, pdfRotate, remembered) {
+  const order = [];
+  const add = (a) => {
+    const n = ((a % 360) + 360) % 360;
+    if (!order.includes(n)) order.push(n);
+  };
+  if (remembered != null) add(remembered);
+  // We take the page's embedded bitmap, which is in UNROTATED page space, while
+  // /Rotate is what a viewer would apply clockwise to display it upright — so
+  // the correction is +/Rotate, not its complement. (Getting this backwards is
+  // easy: an early test scored the model wrong for answers that were right.)
+  if (pdfRotate) add(pdfRotate);
+  if (hint != null) {
+    add(hint);
+    // It confuses 90 with 270, and upside-down with upright — so pair each
+    // guess with the angle it is most often mistaken for.
+    add((hint + 180) % 360);
+  }
+  [0, 90, 180, 270].forEach(add);
+  return order;
+}
+
+async function askRegion(raster, box, width, deg, signal) {
+  const image = cropToBase64(raster, box, width, deg);
   const raw = await generate({
     prompt: VISION_PROMPT,
     images: [image],
@@ -335,27 +440,70 @@ async function askRegion(raster, box, width, signal) {
  * times at different render widths and takes the majority.
  * @returns {Promise<null|{drawingNo,drawingTitle,revision,region,agreement,samples}>}
  */
-async function visionReadPage(page, { preferredRegion, samples = 3, signal } = {}) {
-  const ordered = preferredRegion
+async function visionReadPage(page, { preferredRegion, preferredAngle, samples = 3, signal } = {}) {
+  const regions = preferredRegion
     ? [preferredRegion, ...REGIONS.filter((r) => r.name !== preferredRegion.name)]
     : REGIONS;
 
   const raster = await pageRaster(page);
   try {
-    return await voteOverRegions(raster, ordered, samples, signal);
+    const hint = await orientationHint(raster, signal);
+    // page.rotate is what the PDF itself declares; a scan usually declares 0
+    // and is turned anyway, which is why it is only one input among three.
+    const angles = angleOrder(hint, page.rotate, preferredAngle);
+
+    for (const deg of angles) {
+      const hit = await voteOverRegions(raster, regions, samples, deg, signal);
+      if (hit) return { ...hit, angle: deg };
+    }
+    return null;
   } finally {
     raster.release();
   }
 }
 
-async function voteOverRegions(raster, ordered, samples, signal) {
+const LOCATE_PROMPT = `Does this image contain a construction drawing's TITLE BLOCK — a boxed panel of labelled fields such as Drawing Number, Drawing Title, Revision — with the text the right way up and readable?
+Reply ONLY {"found":true} or {"found":false}. No explanation.`;
+
+/** Width for the locate pass. Small on purpose: it only has to spot a panel. */
+const LOCATE_WIDTH = 700;
+
+/**
+ * Cheap yes/no: is the title block in this crop, this way up?
+ *
+ * Searching with the full read cost 4.2s a call, and with four angles times
+ * four regions that is over a minute per page before a single value is read.
+ * Locating first at 700px and only then reading at full width keeps the common
+ * case to a few seconds.
+ */
+async function locateRegion(raster, box, deg, signal) {
+  try {
+    const d = parseJson(await generate({
+      prompt: LOCATE_PROMPT,
+      images: [cropToBase64(raster, box, LOCATE_WIDTH, deg)],
+      options: { num_predict: 20 },
+      signal,
+    }));
+    return d?.found === true;
+  } catch {
+    return false;
+  }
+}
+
+async function voteOverRegions(raster, ordered, samples, deg, signal) {
   for (const region of ordered) {
-    const first = await askRegion(raster, region.box, SAMPLE_WIDTHS[0], signal);
-    if (!first) continue; // wrong region — move on
+    // Locate cheaply, then read properly — and still throw the reading away if
+    // it does not pass the plausibility gate.
+    if (!(await locateRegion(raster, region.box, deg, signal))) continue;
+
+    const first = await askRegion(raster, region.box, SAMPLE_WIDTHS[0], deg, signal);
+    if (!first) continue; // looked right, read wrong — move on
 
     const votes = [first];
     for (let i = 1; i < samples; i += 1) {
-      const next = await askRegion(raster, region.box, SAMPLE_WIDTHS[i % SAMPLE_WIDTHS.length], signal);
+      const next = await askRegion(
+        raster, region.box, SAMPLE_WIDTHS[i % SAMPLE_WIDTHS.length], deg, signal
+      );
       if (next) votes.push(next);
     }
 
@@ -410,6 +558,10 @@ export async function extractDrawingsSmart(data, { onProgress, vision = true, si
   const pdf = await pdfjs.getDocument({ data, isEvalSupported: false }).promise;
   const rows = [];
   let preferredRegion = null;
+  // Sheets in one set usually share a template AND a scanning angle, so trying
+  // last page's winner first normally collapses the search to a single call —
+  // but SCL warns consecutive pages can differ, so it is a hint, not a lock.
+  let preferredAngle = null;
   let usedVision = false;
   let modelMissing = false;
 
@@ -435,16 +587,18 @@ export async function extractDrawingsSmart(data, { onProgress, vision = true, si
       const page = await pdf.getPage(row.page);
       let hit = null;
       try {
-        hit = await visionReadPage(page, { preferredRegion, signal });
+        hit = await visionReadPage(page, { preferredRegion, preferredAngle, signal });
       } catch (e) {
         row.reviewReason = `Could not be read: ${e.message}`;
       }
       if (hit) {
         preferredRegion = hit.region;
+        preferredAngle = hit.angle;
         row.drawingNo = hit.drawingNo;
         row.drawingTitle = hit.drawingTitle;
         row.revision = hit.revision || '-';
         row.source = 'vision';
+        row.angle = hit.angle;
         row.agreement = `${hit.agreement}/${hit.samples}`;
         // Read by sight, so a human confirms before this reaches a register.
         row.needsReview = true;
