@@ -133,6 +133,7 @@ export default function DeadlineTracker({ project, pkg, submission, state }) {
   return (
     <GlassCard
       title="Statutory Deadline"
+      help="statutoryDeadline"
       subtitle={`${slaMonths}-month review window (${slaMonths === 2 ? '1st Submission / Major Amendment' : 'standard submission'})`}
       icon={CalendarClock}
       actions={

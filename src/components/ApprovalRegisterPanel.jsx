@@ -128,6 +128,7 @@ export default function ApprovalRegisterPanel({ project, packages = [] }) {
   return (
     <GlassCard
       title="Approval Register"
+      help="approvalRegisterPanel"
       subtitle="What the authority approved or disapproved, per package. Generated when a submission is concluded at Stage 3."
       icon={Stamp}
       actions={

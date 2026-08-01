@@ -1,5 +1,6 @@
 import { Pencil, Trash2 } from 'lucide-react';
 import { useStore } from '../store/useStore';
+import HelpTip from './HelpTip';
 
 // ---------------------------------------------------------------------------
 // Edit / Delete controls for a single record. Rendered only when the current
@@ -38,6 +39,9 @@ export default function RecordActions({ onEdit, onDelete, confirmMessage, size =
       >
         <Trash2 className={iconCls} />
       </button>
+      {/* These controls appear only on your OWN entries, and deleting does not
+          erase the file — both surprise people, so explain them here. */}
+      <HelpTip topic="deleteBehaviour" />
     </div>
   );
 }

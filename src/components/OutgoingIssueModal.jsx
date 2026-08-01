@@ -17,6 +17,7 @@ import {
   nextReportRefNo,
 } from '../models/outgoingRegister';
 import { Badge, Button, Input, Modal } from './ui';
+import HelpTip from './HelpTip';
 
 // ---------------------------------------------------------------------------
 // Completing Stage 2 means the package went OUT to the authority, which is
@@ -264,6 +265,7 @@ export default function OutgoingIssueModal({ project, pkg, submission, records, 
     <Modal
       open
       title="Update Outgoing Register"
+      help="outgoingRegister"
       onClose={onClose}
       width="max-w-5xl"
       footer={
@@ -359,7 +361,7 @@ export default function OutgoingIssueModal({ project, pkg, submission, records, 
         <div className="space-y-1.5">
           <div className="flex gap-2 px-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
             <span className="w-10 shrink-0">Page</span>
-            <span className="w-40 shrink-0">Drawing No.</span>
+            <span className="flex w-40 shrink-0 items-center gap-1">Drawing No. <HelpTip topic="drawingsRead" /></span>
             <span className="flex-1">Drawing Title</span>
             <span className="w-20 shrink-0">Rev.</span>
             <span className="w-6 shrink-0" />
@@ -441,7 +443,7 @@ export default function OutgoingIssueModal({ project, pkg, submission, records, 
           </p>
           <div className="space-y-1.5">
             <div className="flex gap-2 px-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              <span className="w-40 shrink-0">Reference No.</span>
+              <span className="flex w-40 shrink-0 items-center gap-1">Reference No. <HelpTip topic="reportCoverRead" /></span>
               <span className="flex-1">Report Title</span>
               <span className="w-20 shrink-0">Rev.</span>
               <span className="w-6 shrink-0" />

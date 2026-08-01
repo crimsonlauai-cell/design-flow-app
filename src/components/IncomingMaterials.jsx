@@ -113,6 +113,7 @@ export default function IncomingMaterials({ project, pkg, submission, stage, rec
   return (
     <GlassCard
       title="Incoming Design Materials"
+      help="incomingMaterials"
       subtitle="Source material received from the client or external parties."
       icon={Inbox}
       actions={<Badge tone="slate">{items.length} file{items.length === 1 ? '' : 's'}</Badge>}

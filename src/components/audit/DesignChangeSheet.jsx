@@ -23,6 +23,7 @@ import { readMaterial, canRead } from '../../lib/materialRead';
 import { summariseMaterial, modelAvailable } from '../../lib/summarise';
 import { Badge, Button, EmptyState } from '../ui';
 import PrintableSheet from './PrintableSheet';
+import HelpTip from '../HelpTip';
 
 // ---------------------------------------------------------------------------
 // Design Quality Plan — Design Change page, one per submission. Says WHY the
@@ -268,6 +269,7 @@ export default function DesignChangeSheet({ project, pkg, submission, pageNo, pa
               {reading ? 'Reading…' : 'Read materials with AI'}
             </Button>
           )}
+          {editable && <HelpTip topic="readWithAI" />}
           {editable && (
             <Button size="sm" icon={saving ? Loader2 : Save} disabled={saving || reading} onClick={save}>
               {saving ? 'Saving…' : 'Save'}
@@ -329,7 +331,12 @@ export default function DesignChangeSheet({ project, pkg, submission, pageNo, pa
       <div className="overflow-x-auto p-5">
         <div className="a4-page mx-auto min-w-[52rem] max-w-5xl bg-white p-8 font-serif text-slate-900 shadow-sm">
           <PrintableSheet
-            header={<h3 className="pb-3 text-center text-[15px] font-bold">DESIGN QUALITY PLAN</h3>}
+            header={
+              <h3 className="flex items-center justify-center gap-1.5 pb-3 text-center text-[15px] font-bold">
+                DESIGN QUALITY PLAN
+                <HelpTip topic="designChange" />
+              </h3>
+            }
           >
 
           <div className="mt-5 flex flex-wrap items-start justify-between gap-6 text-[12px]">

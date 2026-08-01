@@ -12,6 +12,7 @@ import {
   LETTER_ROWS,
 } from '../models/approvalRegister';
 import { Badge, Button, Input, Modal } from './ui';
+import HelpTip from './HelpTip';
 
 // ---------------------------------------------------------------------------
 // Records one authority decision into the project's Approval Register. Reads the
@@ -178,6 +179,7 @@ export default function ApprovalRegisterModal({ project, pkg, submission, record
     <Modal
       open
       title="Generate Approval Register"
+      help="approvalRegisterPanel"
       onClose={onClose}
       width="max-w-5xl"
       footer={
@@ -300,7 +302,7 @@ export default function ApprovalRegisterModal({ project, pkg, submission, record
           {drawings.length > 0 && (
             <div className="flex gap-2 px-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               <span className="w-10 shrink-0">Page</span>
-              <span className="w-40 shrink-0">Drawing No.</span>
+              <span className="flex w-40 shrink-0 items-center gap-1">Drawing No. <HelpTip topic="drawingsRead" /></span>
               <span className="flex-1">Drawing Title</span>
               <span className="w-20 shrink-0">Rev.</span>
               <span className="w-6 shrink-0" />

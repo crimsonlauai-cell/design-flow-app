@@ -7,6 +7,7 @@ import { can, ACTIONS, ownsRecord } from '../lib/permissions';
 import { Badge, Button, GlassCard, Input, TextArea } from './ui';
 import RecordActions from './RecordActions';
 import { todayISO } from '../lib/dates';
+import HelpTip from './HelpTip';
 
 // ---------------------------------------------------------------------------
 // Dual-window uploader. Report and Drawings are ALWAYS two separate windows
@@ -373,10 +374,11 @@ export default function VersionedUpload({
             </p>
           )}
           {!error && !savedTick && (
-            <p className="mr-auto text-xs text-slate-500">
+            <p className="mr-auto flex items-center gap-1 text-xs text-slate-500">
               {pending.length === 0
                 ? 'Choose a file to stage it — nothing is uploaded until you save.'
                 : `${pending.length} file${pending.length === 1 ? '' : 's'} staged, not yet saved.`}
+              <HelpTip topic="saveGate" />
             </p>
           )}
           <Button icon={saving ? Loader2 : Save} disabled={pending.length === 0 || saving} onClick={save}>

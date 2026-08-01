@@ -531,6 +531,7 @@ export default function AuthorityOutcome({ project, pkg, submission, state, onCo
         title="Complete This Stage — Authority Decision"
         subtitle="Record the outcome once the authority responds."
         icon={Gavel}
+        help="authorityDecision"
       >
         {!allowed ? (
           <EmptyState icon={Gavel} title="Awaiting the authority's decision." />

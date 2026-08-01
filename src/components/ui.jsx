@@ -1,12 +1,13 @@
 import { X } from 'lucide-react';
 import clsx from 'clsx';
+import HelpTip from './HelpTip';
 
 // ---------------------------------------------------------------------------
 // Shared glassmorphism primitives. Kept deliberately small — these exist so the
 // White & Blue glass language stays consistent instead of being re-typed per view.
 // ---------------------------------------------------------------------------
 
-export function GlassCard({ title, subtitle, icon: Icon, actions, children, className }) {
+export function GlassCard({ title, subtitle, icon: Icon, actions, children, className, help }) {
   return (
     <section className={clsx('glass-panel p-6', className)}>
       {(title || actions) && (
@@ -18,7 +19,10 @@ export function GlassCard({ title, subtitle, icon: Icon, actions, children, clas
               </span>
             )}
             <div>
-              <h3 className="text-base font-bold text-slate-800">{title}</h3>
+              <h3 className="flex items-center gap-1.5 text-base font-bold text-slate-800">
+                {title}
+                {help && <HelpTip topic={help} />}
+              </h3>
               {subtitle && <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p>}
             </div>
           </div>
@@ -118,7 +122,7 @@ export function Badge({ children, tone = 'slate', className }) {
   );
 }
 
-export function Modal({ open, title, onClose, children, footer, width = 'max-w-lg' }) {
+export function Modal({ open, title, onClose, children, footer, width = 'max-w-lg', help }) {
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-sm">
@@ -132,7 +136,10 @@ export function Modal({ open, title, onClose, children, footer, width = 'max-w-l
         )}
       >
         <header className="flex shrink-0 items-center justify-between border-b border-white/60 px-6 py-4">
-          <h4 className="font-bold text-slate-800">{title}</h4>
+          <h4 className="flex items-center gap-1.5 font-bold text-slate-800">
+            {title}
+            {help && <HelpTip topic={help} />}
+          </h4>
           {onClose && (
             <button
               onClick={onClose}

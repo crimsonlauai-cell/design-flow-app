@@ -192,6 +192,7 @@ function AuthoritySelector({ project, pkg, submission, state }) {
   return (
     <GlassCard
       title="Submitting Authorities"
+      help="submittingAuthorities"
       subtitle="Select the statutory bodies, then confirm which are reviewing this submission."
       icon={ShieldAlert}
     >
@@ -391,7 +392,7 @@ export default function SubmissionView() {
       <StageTabs state={state} active={activeStage} onSelect={setActiveStage} />
 
       {!isStageUnlocked(state, activeStage) ? (
-        <GlassCard title="Stage Locked" icon={Lock}>
+        <GlassCard title="Stage Locked" icon={Lock} help="stageGating">
           <p className="text-sm text-slate-500">Complete the previous stage before opening this one.</p>
         </GlassCard>
       ) : (
@@ -412,6 +413,7 @@ export default function SubmissionView() {
                 stage={STAGES.DESIGN}
                 records={records}
                 title="Draft Design"
+                help="draftDesign"
                 subtitle="Internal draft for review (Stage1_Draft* on Drive). Report and Drawings upload separately."
                 versionPrefix="D"
                 versionStart={0}
@@ -425,6 +427,7 @@ export default function SubmissionView() {
                 stage={STAGES.DESIGN}
                 records={records}
                 title="Internal Review"
+                help="internalReview"
                 subtitle="QS, Tender, Procurement and Site Team comment here; the Design Team replies. Cycles until resolved."
               />
               <VersionedUpload
@@ -434,6 +437,7 @@ export default function SubmissionView() {
                 stage={STAGES.DESIGN}
                 records={records}
                 title="Submission Design"
+                help="submissionDesign"
                 subtitle="The issue that goes out to the consultant (Stage1_Sub* on Drive). Internal Review may still cycle against it."
                 versionPrefix="SD"
                 versionStart={1}
@@ -467,6 +471,7 @@ export default function SubmissionView() {
                 records={records}
                 withChannel
                 title="External Review"
+                help="externalReview"
                 subtitle="Consultant / Main Con / MTR / ICE / Client comments collected by the Design Team, with replies."
               />
               <VersionedUpload
@@ -476,6 +481,7 @@ export default function SubmissionView() {
                 stage={STAGES.SUBMISSION}
                 records={records}
                 title="Reviewed Submission"
+                help="reviewedSubmission"
                 subtitle="Revised issue after consultant comments. Report and Drawings upload separately."
                 versionPrefix="R"
                 versionStart={1}
@@ -486,6 +492,7 @@ export default function SubmissionView() {
               {state.completion?.[STAGES.SUBMISSION] && can(role, ACTIONS.MANAGE) && (
                 <GlassCard
                   title="Outgoing Register"
+                  help="outgoingRegister"
                   subtitle="This package went out at Stage 2 completion. Record that issue in the ISO 9001 Outgoing Register."
                   icon={Send}
                   actions={
@@ -558,6 +565,7 @@ export default function SubmissionView() {
                 stage={STAGES.AUTHORITY}
                 records={records}
                 title="Final Submission"
+                help="finalSubmission"
                 subtitle="Final issue resolving authority comments. Report and Drawings upload separately."
                 versionPrefix="F"
                 versionStart={1}

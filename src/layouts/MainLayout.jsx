@@ -7,6 +7,7 @@ import { mockUsers } from '../data/mockUsers';
 import { isLocalMode } from '../services/storage';
 import ConfirmHost from '../components/ConfirmHost';
 import logo from '../../Resource/Company Logo/logo.jpg';
+import HelpTip from '../components/HelpTip';
 
 // Identity switcher (stands in for login until CMP). Picking a person sets BOTH
 // currentUser (ownership: edit/delete only your own records) and their role.
@@ -36,6 +37,9 @@ function RoleSwitcher() {
         </span>
         <ChevronDown className="h-4 w-4 text-slate-500" />
       </button>
+      <span className="absolute -right-1 -top-1">
+        <HelpTip topic="ownership" />
+      </span>
       {open && (
         <div className="glass-strong absolute right-0 mt-2 w-64 rounded-xl p-1.5 z-50">
           <p className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">

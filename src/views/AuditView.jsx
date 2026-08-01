@@ -13,6 +13,7 @@ import DesignChangeSheet from '../components/audit/DesignChangeSheet';
 import { REPORT_SHEET } from '../models/outgoingRegister';
 import { hasChecklist } from '../models/checklist';
 import { assemblePlan } from '../models/designChange';
+import HelpTip from '../components/HelpTip';
 
 // ---------------------------------------------------------------------------
 // ISO 9001 audit document workspace for a project. The controlled document set
@@ -142,10 +143,20 @@ export default function AuditView() {
         </div>
         {/* Fixed spot in the header: the page-tab strip grows with the project,
             and a Print button parked at its end was getting lost. */}
-        <Button variant="secondary" icon={Printer} onClick={() => window.print()} title="Print this sheet on A4">
-          Print A4
-        </Button>
+        <div className="flex items-center gap-1.5">
+          <Button variant="secondary" icon={Printer} onClick={() => window.print()} title="Print this sheet on A4">
+            Print A4
+          </Button>
+          <HelpTip topic="printA4" />
+        </div>
       </div>
+
+      {/* The light-blue convention applies to every sheet, so it is explained
+          once here rather than repeated on each one. */}
+      <p className="no-print -mt-2 flex items-center gap-1 text-xs text-slate-500">
+        Fields with a pale blue background can be edited.
+        <HelpTip topic="editableFields" />
+      </p>
 
       {/* Document selector */}
       <div className="glass-panel no-print flex flex-col gap-2 p-2 sm:flex-row">

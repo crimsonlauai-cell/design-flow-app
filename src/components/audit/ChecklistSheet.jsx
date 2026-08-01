@@ -8,6 +8,7 @@ import { normalizeChecklists, buildSheet, putSheet, getSheet, completionOf } fro
 import { signatoriesFor, backfillSignatories } from '../../lib/signatories';
 import PrintableSheet from './PrintableSheet';
 import { Badge, Button, EmptyState } from '../ui';
+import HelpTip from '../HelpTip';
 
 // ---------------------------------------------------------------------------
 // One BD design-submission checklist, laid out as the controlled form: lettered
@@ -207,7 +208,10 @@ export default function ChecklistSheet({ project, pkg, submissions = [], initial
             header={
               <>
                 <div className="flex items-start justify-between gap-4">
-                  <h3 className="text-[15px] font-bold">{template.title}</h3>
+                  <h3 className="flex items-center justify-center gap-1.5 text-[15px] font-bold">
+                    {template.title}
+                    <HelpTip topic="checklist" />
+                  </h3>
                   <input
                     className="w-56 border-b border-slate-300 bg-sky-50 px-1.5 py-0.5 text-right text-[12px] outline-none focus:border-brand"
                     value={sheet.header.submissionLabel || ''}
@@ -314,6 +318,7 @@ export default function ChecklistSheet({ project, pkg, submissions = [], initial
           </div>
 
           <div className="mt-8 flex flex-wrap items-end gap-6 border-t border-slate-300 pt-4 text-[12px]">
+            <HelpTip topic="signatories" className="self-center" />
             {[
               ['Prepared by :', 'preparedBy'],
               ['Checked by :', 'checkedBy'],

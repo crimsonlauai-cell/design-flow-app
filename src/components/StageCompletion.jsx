@@ -135,6 +135,8 @@ export default function StageCompletion({ project, pkg, submission, stage, state
       title="Complete This Stage"
       subtitle={`Recording this date closes ${meta.title} and unlocks the next stage.`}
       icon={Flag}
+      // Stage 2's date starts the statutory clock, which is a different warning.
+      help={stage === STAGES.SUBMISSION ? 'stage2Complete' : 'stage1Complete'}
     >
       {!allowed ? (
         <div className="flex items-center gap-3 rounded-xl bg-slate-50/80 p-4">

@@ -78,6 +78,7 @@ function PackageModal({ open, onClose, onSave, existing }) {
     <Modal
       open={open}
       title={existing ? 'Edit Submission Package' : 'Add Submission Package'}
+      help="addPackage"
       onClose={onClose}
       footer={
         <>
@@ -169,6 +170,7 @@ function AddSubmissionModal({ open, onClose, pkg, existingNames = [], onCreate }
     <Modal
       open={open}
       title={`Add Submission — ${pkg?.name || ''}`}
+      help="addSubmission"
       onClose={onClose}
       width="max-w-2xl"
       footer={
