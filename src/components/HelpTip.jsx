@@ -31,13 +31,39 @@ function Rich({ text }) {
   );
 }
 
+/**
+ * One bilingual passage: English, then 繁體中文 under it.
+ *
+ * English leads because the UI labels it explains are English. The Chinese is
+ * set slightly tighter and quieter so the pair reads as one passage rather than
+ * two competing ones — but it is the same size, because for some readers it is
+ * the line that actually gets read.
+ */
+function Bi({ pair, className, zhClassName }) {
+  if (!pair) return null;
+  const [en, zh] = Array.isArray(pair) ? pair : [pair, null];
+  return (
+    <div className={className}>
+      <span lang="en"><Rich text={en} /></span>
+      {zh && (
+        <span lang="zh-Hant" className={clsx('mt-0.5 block text-slate-500', zhClassName)}>
+          <Rich text={zh} />
+        </span>
+      )}
+    </div>
+  );
+}
+
 function Panel({ topic, anchor, onClose }) {
   const ref = useRef(null);
   const [pos, setPos] = useState(null);
 
   useLayoutEffect(() => {
     const a = anchor.getBoundingClientRect();
-    const h = ref.current?.offsetHeight || 220;
+    // Bilingual topics run to roughly twice the height of the old single-language
+    // ones, so the tallest can exceed the viewport. The panel caps itself and
+    // scrolls; measure the CAPPED height when deciding whether to flip up.
+    const h = Math.min(ref.current?.offsetHeight || 220, window.innerHeight * 0.7);
     // Prefer below-right of the (?), then flip up or left to stay on screen.
     let top = a.bottom + GAP;
     if (top + h > window.innerHeight - GAP) top = Math.max(GAP, a.top - h - GAP);
@@ -53,15 +79,20 @@ function Panel({ topic, anchor, onClose }) {
     const onDown = (e) => {
       if (!ref.current?.contains(e.target) && !anchor.contains(e.target)) onClose();
     };
+    // A panel pinned to a moving anchor is worse than no panel — but a long
+    // bilingual topic scrolls INSIDE the panel, and closing on that would make
+    // the lower half unreadable.
+    const onScroll = (e) => {
+      if (!ref.current?.contains(e.target)) onClose();
+    };
     document.addEventListener('keydown', onKey);
     document.addEventListener('mousedown', onDown);
-    // A panel pinned to a moving anchor is worse than no panel.
-    window.addEventListener('scroll', onClose, true);
+    window.addEventListener('scroll', onScroll, true);
     window.addEventListener('resize', onClose);
     return () => {
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('mousedown', onDown);
-      window.removeEventListener('scroll', onClose, true);
+      window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('resize', onClose);
     };
   }, [anchor, onClose]);
@@ -70,16 +101,20 @@ function Panel({ topic, anchor, onClose }) {
     <div
       ref={ref}
       role="dialog"
-      aria-label={topic.title}
+      aria-label={topic.title[0]}
       style={{ width: PANEL_WIDTH, top: pos?.top ?? -9999, left: pos?.left ?? -9999 }}
       className={clsx(
-        'no-print fixed z-[70] rounded-xl border border-white/70 bg-white/95 p-4 shadow-xl backdrop-blur',
+        'no-print fixed z-[70] max-h-[70vh] overflow-y-auto overscroll-contain rounded-xl',
+        'border border-white/70 bg-white/95 p-4 shadow-xl backdrop-blur',
         'text-xs leading-relaxed text-slate-600',
         !pos && 'invisible'
       )}
     >
       <div className="mb-2 flex items-start justify-between gap-3">
-        <h4 className="text-sm font-bold text-slate-800">{topic.title}</h4>
+        <div className="text-sm font-bold text-slate-800">
+          <h4 lang="en">{topic.title[0]}</h4>
+          <p lang="zh-Hant" className="mt-0.5 text-xs font-semibold text-slate-500">{topic.title[1]}</p>
+        </div>
         <button
           onClick={onClose}
           className="-mr-1 -mt-1 shrink-0 rounded p-1 text-slate-400 transition hover:text-slate-700"
@@ -89,28 +124,28 @@ function Panel({ topic, anchor, onClose }) {
         </button>
       </div>
 
-      {topic.what && <p className="mb-2 font-medium text-slate-700"><Rich text={topic.what} /></p>}
+      <Bi pair={topic.what} className="mb-2.5 font-medium text-slate-700" />
 
       {topic.points?.length > 0 && (
-        <dl className="mb-2 space-y-1.5 rounded-lg bg-slate-50/80 p-2.5">
-          {topic.points.map(([term, desc]) => (
+        <dl className="mb-2.5 space-y-2 rounded-lg bg-slate-50/80 p-2.5">
+          {topic.points.map(([term, en, zh]) => (
             <div key={term}>
-              <dt className="font-semibold text-slate-700">{term}</dt>
-              <dd className="text-slate-600"><Rich text={desc} /></dd>
+              <dt lang="en" className="font-semibold text-slate-700">{term}</dt>
+              <Bi pair={[en, zh]} className="text-slate-600" />
             </div>
           ))}
         </dl>
       )}
 
-      {topic.body?.map((p, i) => (
-        <p key={i} className="mb-2 last:mb-0"><Rich text={p} /></p>
+      {topic.body?.map((pair, i) => (
+        <Bi key={i} pair={pair} className="mb-2.5 last:mb-0" />
       ))}
 
       {topic.warn && (
-        <p className="mt-2 flex gap-1.5 rounded-lg bg-amber-50 p-2.5 text-amber-800">
+        <div className="mt-2.5 flex gap-1.5 rounded-lg bg-amber-50 p-2.5 text-amber-800">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span><Rich text={topic.warn} /></span>
-        </p>
+          <Bi pair={topic.warn} zhClassName="text-amber-700/80" />
+        </div>
       )}
     </div>,
     document.body
@@ -134,7 +169,7 @@ export default function HelpTip({ topic, className }) {
         ref={btn}
         type="button"
         onClick={() => setOpen((v) => !v)}
-        aria-label={`What is this? ${entry.title}`}
+        aria-label={`Help: ${entry.title[0]} ${entry.title[1]}`}
         aria-expanded={open}
         className={clsx(
           'no-print inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full align-middle',

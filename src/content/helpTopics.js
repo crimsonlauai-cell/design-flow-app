@@ -3,272 +3,532 @@
 //
 // Cut from docs/USER-MANUAL.md and kept HERE, in one file, so the wording can
 // be corrected without hunting through components — and so it stays consistent
-// with the manual, which is the same content at longer length.
+// with the manual, which is the same content at greater length.
 //
-// Written in Cantonese with the technical terms left in English, matching how
-// the team actually talks about this work and how the manual reads. The UI
-// labels stay English; the explanation is in the language people ask their
-// questions in.
+// BILINGUAL. Every string is a tuple: [English, 繁體中文]. Both are shown, English
+// first to match the UI labels, Chinese below it. The Chinese is FORMAL WRITTEN
+// CHINESE (書面語), not Cantonese speech — this sits inside an ISO 9001 tool and
+// should read like the documents it produces.
 //
 // House style for a topic:
-//   * `what`  — one line: what this thing IS. No preamble.
-//   * `body`  — short paragraphs. What to put here, what happens next.
-//   * `points`— the specifics people get wrong.
-//   * `warn`  — the one thing that causes real damage if missed.
+//   * `what`   — one line: what this thing IS. No preamble.
+//   * `points` — the specifics people get wrong.
+//   * `body`   — short paragraphs. What to put here, what happens next.
+//   * `warn`   — the one thing that causes real damage if missed.
 // Keep it to what someone stuck at THIS control needs. Anything longer belongs
-// in the manual.
+// in the manual. `**bold**` is honoured in both languages.
 // ---------------------------------------------------------------------------
 
 export const HELP = {
   // ---- global ------------------------------------------------------------
   saveGate: {
-    title: '揀咗檔案 ≠ 儲存咗',
-    what: '任何上傳都要撳 Save 先會真正寫入。',
+    title: ['Choosing a file is not saving it', '選擇檔案並不等於已儲存'],
+    what: [
+      'Every upload takes effect only when you press Save.',
+      '所有上傳均須按 Save 後才會正式寫入。',
+    ],
     body: [
-      '撳 Save 之前，個檔案只係「staged」—— 畫面會用虛線框同琥珀色「Not saved yet」標示。',
-      '揀錯咗直接移除就得，唔會喺 Google Drive 或者記錄入面留低任何痕跡。',
+      [
+        'Before you save, the file is only staged — shown in a dashed frame with an amber "Not saved yet" badge.',
+        '儲存前，檔案僅屬暫存狀態，畫面會以虛線框及琥珀色「Not saved yet」標示。',
+      ],
+      [
+        'If you picked the wrong file, just remove it. Nothing is left behind in Google Drive or in the record.',
+        '如選錯檔案，直接移除即可，不會在 Google Drive 或紀錄中留下任何痕跡。',
+      ],
     ],
   },
 
   ownership: {
-    title: '點解我改唔到人哋上傳嘅嘢',
-    what: '只有上傳／輸入嗰個人本人，或者 System Admin，先可以 EDIT 或 DELETE。',
+    title: ['Why you cannot edit someone else’s entry', '為何無法修改他人的紀錄'],
+    what: [
+      'Only the person who uploaded or entered an item — or a System Admin — may edit or delete it.',
+      '只有上傳／輸入者本人或 System Admin，方可修改或刪除該項目。',
+    ],
     body: [
-      '呢個係刻意設計，唔係 bug。記錄流係 ISO 審核文件嘅底稿，唔可以畀人隨手改人哋嗰行。',
-      '發現人哋填錯，同佢講，或者搵 Admin。',
+      [
+        'This is deliberate, not a fault. The record stream is the source document for the ISO audit, so one person may not quietly alter another’s entry.',
+        '此為刻意設計，並非系統問題。紀錄流是 ISO 審核文件的原始依據，不容許他人隨意改動。',
+      ],
+      [
+        'If you find a mistake in someone else’s entry, tell them, or ask an Admin.',
+        '如發現他人紀錄有誤，請通知該同事或聯絡 Admin 處理。',
+      ],
     ],
   },
 
   deleteBehaviour: {
-    title: '刪除之後檔案去咗邊',
-    what: '喺網頁刪除唔會即刻清走 Google Drive 上嘅實體檔案。',
+    title: ['What happens when you delete', '刪除後檔案的處理'],
+    what: [
+      'Deleting here does not immediately remove the file from Google Drive.',
+      '在此刪除，並不會即時移除 Google Drive 上的實體檔案。',
+    ],
     body: [
-      '系統會將佢標記為「待清理」，放入 Cleanup Queue，只有 System Admin 見到，由 Admin 覆核先真正處理。',
-      '咁樣一份審核文件就唔會有辦法「唔小心」消失。',
+      [
+        'The item is flagged for cleanup and moved to the Cleanup Queue, which only a System Admin can see. It is removed for real only after the Admin reviews it.',
+        '系統會將該項目標記為待清理並移入 Cleanup Queue，僅 System Admin 可見，經覆核後方會正式清除。',
+      ],
+      [
+        'That way an audit document cannot disappear by accident.',
+        '此安排可避免審核文件被誤刪。',
+      ],
     ],
   },
 
   // ---- project page ------------------------------------------------------
   addPackage: {
-    title: 'Submission Package',
-    what: '一個 scope of works —— Foundation、Pile Cap、ELS、Hoarding…',
-    body: [
-      'Package 係容器，佢會裝住呢個 scope 一次又一次嘅 submission。',
-      '揀「Others」就要自己填名。',
+    title: ['Submission Package', '入則分項（Package）'],
+    what: [
+      'One scope of works — Foundation, Pile Cap, ELS, Hoarding, and so on.',
+      '一個工程範圍，例如 Foundation、Pile Cap、ELS、Hoarding 等。',
     ],
     points: [
-      ['Package 唔會「完成」', '只有入面嘅 submission 會到終局。所以你唔會見到「完成 package」呢個掣。'],
+      [
+        'A Package is never "completed"',
+        'Only the submissions inside it reach an outcome, which is why there is no "complete package" button.',
+        '只有其下的 submission 會有最終結果，因此系統並無「完成 package」的操作。',
+      ],
+    ],
+    body: [
+      [
+        'A Package is a container: it holds this scope’s submissions, one round after another.',
+        'Package 是一個容器，會持續收納該範圍歷次的 submission。',
+      ],
+      ['Choosing "Others" requires you to enter a name.', '選擇「Others」時須自行輸入名稱。'],
     ],
   },
 
   addSubmission: {
-    title: '開一條新 Submission',
-    what: '一輪設計文件，行足三個 Stage。',
+    title: ['Creating a Submission', '建立新的 Submission'],
+    what: [
+      'One round of design documents, taken through all three stages.',
+      '一輪設計文件，須完整經過三個 Stage。',
+    ],
     points: [
-      ['Submission type', '呢次喺法定序列嘅位置。**唔一定由 1st Submission 開始** —— 接手其他行家嘅工程，我哋第一次 submit 已經可以係 2nd Amendment。'],
-      ['Attempt', '第幾次試同一個號碼。號碼**只有獲批之後先會遞增**：5th Amendment 被拒 → 下次仍然係 5th Amendment，attempt 加一。'],
-      ['Major Amendment', '剔咗會將法定審批期由 1 個月延長到 2 個月（同 1st Submission 一樣）。'],
-      ['External Designer', '呢次用外判設計師／顧問先剔，並填佢個名。預設係冇。'],
-      ['三個目標日期', 'Draft → External → Authority，必須順時序，唔啱會鎖住 Create 掣。'],
+      [
+        'Submission type',
+        'Its place in the statutory sequence. **It need not start at 1st Submission** — taking over a job part-way means our first submission may already be, say, the 2nd Amendment.',
+        '即該次遞交在法定序列中的位置。**不一定由 1st Submission 開始** —— 若接手他人已開展的工程，我方首次遞交可能已是 2nd Amendment。',
+      ],
+      [
+        'Attempt',
+        'Which try at the same number. The number advances **only after an Approval**: a 5th Amendment that is disapproved comes back as another 5th Amendment, with the attempt increased.',
+        '即同一編號的第幾次嘗試。編號**僅於獲批後才會遞增**：5th Amendment 被拒後，下一次仍為 5th Amendment，只是 attempt 加一。',
+      ],
+      [
+        'Major Amendment',
+        'Ticking this extends the statutory review window from one month to two, the same as a 1st Submission.',
+        '勾選後，法定審批期由一個月延長至兩個月，與 1st Submission 相同。',
+      ],
+      [
+        'External Designer',
+        'Tick only when an outside designer or consultant is engaged, and enter the name. The default is none.',
+        '只在委聘外部設計師或顧問時勾選，並填寫其名稱。預設為無。',
+      ],
+      [
+        'The three target dates',
+        'Draft → External → Authority. They must run in order, or the Create button stays locked.',
+        'Draft → External → Authority，必須依時序排列，否則 Create 按鈕不會啟用。',
+      ],
     ],
   },
 
   approvalRegisterPanel: {
-    title: 'Approval Register',
-    what: '記錄當局批咗／唔批邊啲圖、當時係邊個 Revision。',
-    body: [
-      '每個 package 一張表。Decision 編號用 AR-01、AR-02，刻意同 Outgoing Register 嘅 F1／E1 唔同款，避免撈亂。',
-      '喺 Stage 3 記錄咗 Approval 或 Disapproval 之後，系統會問你要唔要即刻生成。',
+    title: ['Approval Register', '審批登記表（Approval Register）'],
+    what: [
+      'A record of which drawings the authority approved or disapproved, and at which revision.',
+      '記錄當局批准或不批准哪些圖則，以及當時的 Revision。',
     ],
     points: [
-      ['一條 submission 只佔一個直行', '重新生成會先問你要唔要覆蓋，唔會靜靜雞加多個直行。'],
-      ['放喺 Project 頁', '唔喺 ISO 9001 審核文件入面 —— 佢係項目層級嘅記錄。'],
+      [
+        'One submission occupies one column',
+        'Regenerating asks you to confirm an overwrite; it never quietly adds a second column.',
+        '重新產生時會先要求確認覆寫，不會自動新增另一欄。',
+      ],
+      [
+        'It lives on the Project page',
+        'Not inside the ISO 9001 audit set — this is a project-level record.',
+        '此表位於專案頁面，並不屬於 ISO 9001 審核文件組，因其為專案層級的紀錄。',
+      ],
+    ],
+    body: [
+      [
+        'One sheet per package. Decision numbers run AR-01, AR-02 — deliberately unlike the Outgoing Register’s F1 / E1 so the two can never be confused.',
+        '每個 package 一張表。Decision 編號採用 AR-01、AR-02，刻意與 Outgoing Register 的 F1／E1 區別，以免混淆。',
+      ],
+      [
+        'After an Approval or Disapproval is recorded at Stage 3, the app offers to generate this for you.',
+        '於 Stage 3 記錄 Approval 或 Disapproval 後，系統會詢問是否即時產生。',
+      ],
     ],
   },
 
   // ---- stages ------------------------------------------------------------
   stageGating: {
-    title: '點解下一個 Stage 撳唔到',
-    what: '三個 Stage 必須順住行，上一個未記錄完成日期，下一個會鎖住。',
+    title: ['Why the next stage is locked', '為何下一個 Stage 未能開啟'],
+    what: [
+      'The three stages run strictly in order; the next one unlocks only once this one records its completion date.',
+      '三個 Stage 必須順序進行，須先記錄本階段的完成日期，下一階段方會解鎖。',
+    ],
     body: [
-      '但**每個 Stage 入面嘅步驟唔係線性** —— Internal Review 同 Submission Design 可以來回循環幾多次都得，系統唔會阻你。',
+      [
+        'Within a stage, however, the steps are **not** linear — Internal Review and Submission Design may cycle as often as the work requires.',
+        '惟同一 Stage 內的步驟**並非線性**：Internal Review 與 Submission Design 可按實際需要反覆循環。',
+      ],
     ],
   },
 
   incomingMaterials: {
-    title: 'Incoming Design Materials',
-    what: '外界收到、令到今次要做 submission 嘅資料。',
-    body: [
-      '客戶、顧問、總包、地盤隊發過嚟嘅嘢都放呢度：修訂圖、指令、電郵、會議紀錄。',
-      '要填來源、途徑（Whatsapp / Email / DMS / 專人送遞 / 其他）同收到日期，可以加備註。',
+    title: ['Incoming Design Materials', '外來設計資料'],
+    what: [
+      'Material received from outside that caused this submission to be made.',
+      '由外界收到、導致本次 submission 的資料。',
     ],
     points: [
-      ['呢度係「點解」嘅源頭', 'ISO 9001 嘅 Design Change 頁會由呢度自動抽出「點解要做呢次 submission」。呢度唔登記，嗰版就要自己打。'],
-      ['讀得到嘅格式', 'PDF、Word .docx、Excel .xlsx、Outlook .eml、CAD .dxf。ZIP／RAR／.msg／.dwg 讀唔到，會明確話你知。'],
+      [
+        'This is the source of the "why"',
+        'The ISO 9001 Design Change sheet draws "why this submission happened" from here. If nothing is logged, that sheet has to be typed by hand.',
+        'ISO 9001 的 Design Change 會由此自動整理「為何進行本次 submission」。若未在此登記，該頁須人手填寫。',
+      ],
+      [
+        'Readable formats',
+        'PDF, Word .docx, Excel .xlsx, Outlook .eml, CAD .dxf. ZIP / RAR / .msg / .dwg cannot be read, and will say so.',
+        'PDF、Word .docx、Excel .xlsx、Outlook .eml、CAD .dxf。ZIP／RAR／.msg／.dwg 無法讀取，系統會明確說明。',
+      ],
+    ],
+    body: [
+      [
+        'Anything from the client, consultant, main contractor or site team belongs here: revised drawings, instructions, emails, meeting minutes.',
+        '客戶、顧問、總承建商或地盤團隊發出的資料均應存放於此：修訂圖則、指示、電郵、會議紀錄等。',
+      ],
+      [
+        'Record the source, the channel (Whatsapp / Email / DMS / by hand / other) and the date received. A remark is optional.',
+        '須填寫來源、途徑（Whatsapp／Email／DMS／專人送遞／其他）及收到日期，備註為選填。',
+      ],
     ],
   },
 
   draftDesign: {
-    title: 'Draft Design',
-    what: '未出街嘅內部草稿，版本 D0、D1、D2…',
-    body: ['畀 Internal Review 睇嗰版。Report 同 Drawings **要分開上傳**，佢哋係兩份文件。'],
+    title: ['Draft Design', '內部草稿'],
+    what: ['The internal draft, not yet issued. Versions D0, D1, D2…', '尚未對外發出的內部草稿，版本為 D0、D1、D2…'],
+    body: [
+      [
+        'This is what Internal Review looks at. The Report and the Drawings **upload separately** — they are two documents.',
+        '此為 Internal Review 審視的版本。Report 與 Drawings **須分開上傳**，兩者為獨立文件。',
+      ],
+    ],
   },
 
   internalReview: {
-    title: 'Internal Review',
-    what: 'QS、Tender、Procurement、Site Team 喺呢度留意見，Design Team 回覆。',
-    body: ['可以不斷循環，改完再傾、傾完再改都得，唔使急住完成個 Stage。'],
+    title: ['Internal Review', '內部審核'],
+    what: [
+      'QS, Tender, Procurement and the Site Team comment here; the Design Team replies.',
+      'QS、Tender、Procurement 及 Site Team 在此提出意見，由 Design Team 回覆。',
+    ],
+    body: [
+      [
+        'It may cycle as many times as needed — revise, discuss, revise again — without having to close the stage.',
+        '可按需要反覆循環：修改、討論、再修改，毋須急於完成該 Stage。',
+      ],
+    ],
   },
 
   submissionDesign: {
-    title: 'Submission Design',
-    what: '準備發畀顧問嗰一版，版本 SD1、SD2…',
-    body: ['同 Draft 分開，因為呢版係真係出街嘅。Internal Review 仍然可以繼續針對佢循環。'],
+    title: ['Submission Design', '送交顧問版本'],
+    what: ['The issue that goes out to the consultant. Versions SD1, SD2…', '準備發予顧問的版本，編號為 SD1、SD2…'],
+    body: [
+      [
+        'Kept separate from the Draft because this one actually leaves the office. Internal Review may still cycle against it.',
+        '與 Draft 分開，因本版本會實際對外發出。Internal Review 仍可針對此版本繼續循環。',
+      ],
+    ],
   },
 
   stage1Complete: {
-    title: '完成 Stage 1',
-    what: '填「Date sent out to Consultant」—— 實際發畀顧問嗰日。',
-    body: ['填咗之後 Stage 2 先會解鎖。日期可以填返以前嘅，唔一定係今日。'],
+    title: ['Completing Stage 1', '完成 Stage 1'],
+    what: [
+      'Enter the "Date sent out to Consultant" — the day it actually went to the consultant.',
+      '填寫「Date sent out to Consultant」，即實際送交顧問的日期。',
+    ],
+    body: [
+      [
+        'Stage 2 unlocks once this is recorded. The date may be back-dated; it need not be today.',
+        '記錄後 Stage 2 方會解鎖。日期可回填，毋須為當日。',
+      ],
+    ],
   },
 
   externalReview: {
-    title: 'External Review',
-    what: '顧問、總包、港鐵、ICE、客戶嘅意見同我哋嘅回覆。',
-    body: ['由 Design Team 統一收集同輸入。同 Internal Review 分開，因為呢啲係外部意見。'],
+    title: ['External Review', '外部意見'],
+    what: [
+      'Comments from the consultant, main contractor, MTR, ICE or client, and our replies.',
+      '顧問、總承建商、港鐵、ICE 或客戶的意見，以及我方的回覆。',
+    ],
+    body: [
+      [
+        'Collected and entered by the Design Team. Kept apart from Internal Review because these are external comments.',
+        '由 Design Team 統一收集及輸入。與 Internal Review 分開處理，因兩者性質不同。',
+      ],
+    ],
   },
 
   reviewedSubmission: {
-    title: 'Reviewed Submission',
-    what: '收完顧問意見之後修訂嗰一版，版本 R1、R2…',
-    body: ['Report 同 Drawings 一樣要分開上傳。'],
+    title: ['Reviewed Submission', '修訂後版本'],
+    what: [
+      'The revised issue after the consultant’s comments. Versions R1, R2…',
+      '按顧問意見修訂後的版本，編號為 R1、R2…',
+    ],
+    body: [['Report and Drawings again upload separately.', 'Report 與 Drawings 同樣須分開上傳。']],
   },
 
   stage2Complete: {
-    title: '完成 Stage 2',
-    what: '填「Date submitted to Government」。',
-    warn: '呢個日期就係法定時鐘嘅起點 —— 填錯會令所有 SLA 計錯。',
-    body: ['填咗之後系統會問你要唔要即刻寫入 Outgoing Register。'],
+    title: ['Completing Stage 2', '完成 Stage 2'],
+    what: ['Enter the "Date submitted to Government".', '填寫「Date submitted to Government」。'],
+    warn: [
+      'This date starts the statutory clock. Enter it wrongly and every SLA figure is wrong.',
+      '此日期為法定時鐘的起算點，一旦填錯，所有 SLA 計算均會出錯。',
+    ],
+    body: [
+      [
+        'Once recorded, the app offers to write this issue into the Outgoing Register.',
+        '記錄後，系統會詢問是否即時寫入 Outgoing Register。',
+      ],
+    ],
   },
 
   submittingAuthorities: {
-    title: 'Submitting Authorities',
-    what: '確認邊幾個法定部門喺審緊呢份 submission。',
+    title: ['Submitting Authorities', '審批部門'],
+    what: [
+      'Confirm which statutory bodies are reviewing this submission.',
+      '確認正在審批本次 submission 的法定部門。',
+    ],
   },
 
   statutoryDeadline: {
-    title: 'Statutory Deadline',
-    what: '由交去當局嗰日起計嘅法定審批期限。',
+    title: ['Statutory Deadline', '法定審批期限'],
+    what: [
+      'The review window, counted from the day the submission went to the authority.',
+      '由送交當局當日起算的審批期限。',
+    ],
     points: [
-      ['1 個月', '一般情況'],
-      ['2 個月', '1st Submission，或者剔咗 Major Amendment'],
+      ['One month', 'The normal case.', '一般情況。'],
+      ['Two months', 'A 1st Submission, or anything ticked as a Major Amendment.', '1st Submission，或已勾選 Major Amendment 者。'],
     ],
     body: [
-      'Submission 一到終局（**任何**結果，唔淨止獲批），倒數即刻停止。',
-      'Design Team 可以改期限，但必須填原因，改動會留低審核紀錄。',
+      [
+        'The countdown stops as soon as the submission is concluded — on **any** outcome, not only an approval.',
+        'Submission 一旦到達終局即停止倒數，**任何結果**均會停錶，不限於獲批。',
+      ],
+      [
+        'The Design Team may change the deadline, but must give a reason, and the change is kept in the audit trail.',
+        'Design Team 可修改期限，惟必須填寫原因，該變更會保留於審核紀錄中。',
+      ],
     ],
   },
 
   finalSubmission: {
-    title: 'Final Submission',
-    what: '真正交去當局嗰一版，版本 F1、F2…',
+    title: ['Final Submission', '最終遞交版本'],
+    what: ['The issue actually lodged with the authority. Versions F1, F2…', '實際送交當局的版本，編號為 F1、F2…'],
   },
 
   authorityDecision: {
-    title: '記錄當局決定',
-    what: '四個結果，之後嘅流程唔同。',
+    title: ['Recording the authority’s decision', '記錄當局決定'],
+    what: ['Four outcomes, each with a different consequence.', '共四種結果，後續流程各異。'],
     points: [
-      ['Approval', '上傳批准信同蓋章圖則 → submission 完結。**只有呢個結果**先令下一次攞到新號碼。'],
-      ['Disapproval', '上傳不批准信 → submission 完結，但**唔算 approved**。'],
-      ['Withdraw', '保留相關通訊 → submission 完結。'],
-      ['Withdraw and Resubmit', '**submission 唔會完結。** 撤回後即時重新遞交，同一條 submission 繼續行，法定時鐘重新開始，全部歷史保留。'],
+      [
+        'Approval',
+        'Upload the approval letter and the stamped drawings; the submission concludes. **Only this outcome** lets the next submission take the next number.',
+        '上傳批准信及蓋章圖則，submission 即告完結。**僅此結果**方使下一次 submission 取得新編號。',
+      ],
+      [
+        'Disapproval',
+        'Upload the disapproval letter; the submission concludes, but is **not** approved.',
+        '上傳不批准信，submission 完結，但**不屬**獲批。',
+      ],
+      ['Withdraw', 'Keep the related correspondence; the submission concludes.', '保留相關通訊，submission 完結。'],
+      [
+        'Withdraw and Resubmit',
+        '**The submission does not conclude.** It is withdrawn and immediately re-lodged: the same submission continues, the statutory clock restarts, and the whole history is kept.',
+        '**Submission 不會完結。** 撤回後即時重新遞交，同一 submission 繼續進行，法定時鐘重新起算，全部歷史紀錄保留。',
+      ],
     ],
-    warn: 'Concluded ≠ Approved。被拒同撤回一樣算「完結」，但唔算「獲批」。',
+    warn: [
+      'Concluded is not the same as Approved. A disapproval or a withdrawal still "concludes" the submission.',
+      'Concluded 不等於 Approved。被拒或撤回同樣屬於「完結」，但並非「獲批」。',
+    ],
   },
 
   // ---- registers ---------------------------------------------------------
   outgoingRegister: {
-    title: 'Outgoing Register',
-    what: 'ISO 9001 嘅發出登記表：一個 Issue 一個直行，一張圖／報告一橫行，格入面係嗰次發出時該圖嘅 Revision。',
+    title: ['Outgoing Register', '發出登記表'],
+    what: [
+      'The ISO 9001 dispatch register: one column per issue, one row per drawing or report, each cell holding that drawing’s revision at that issue.',
+      'ISO 9001 的發出登記表：每次發出佔一欄，每張圖則或報告佔一行，格內為該次發出時的 Revision。',
+    ],
     points: [
-      ['Issue ≠ Version', 'Issue 係「發出事件」（F1、E1、R1）；Version 係文件版本（R1、F1）。兩條序列各行各路，撞名純屬巧合。'],
-      ['Report 同 Drawings 分開', '兩張獨立嘅表，獨立剔選、獨立日期。上傳 drawings 唔會郁到 Report 嗰張。'],
-      ['Issue 編號可以撳', '直接開返嗰次發出嘅檔案。'],
+      [
+        'Issue is not Version',
+        'An Issue is a dispatch event (F1, E1, R1); a Version is a document revision (R1, F1). The two sequences are independent, and any clash of names is coincidence.',
+        'Issue 指一次發出事件（F1、E1、R1）；Version 指文件版本（R1、F1）。兩者為獨立序列，名稱相同純屬巧合。',
+      ],
+      [
+        'Report and Drawings are separate',
+        'Two independent sheets, each with its own tick box and date. Uploading drawings does not touch the Report sheet.',
+        '兩張獨立表格，各有其勾選及日期。上傳 drawings 不會影響 Report 一表。',
+      ],
+      [
+        'Issue numbers are clickable',
+        'They open the file that was actually issued.',
+        '可直接開啟該次發出的實際檔案。',
+      ],
     ],
   },
 
   drawingsRead: {
-    title: '圖則自動讀取',
-    what: '系統自動抽每張圖嘅圖號、標題同 Revision 填入表。',
-    points: [
-      ['有文字層嘅 PDF（CAD 直出）', '即時完成，準確度接近百分百，唔使模型。'],
-      ['掃描件 / 純圖片 PDF', '用本機 AI 睇圖，約 5 秒／頁。打橫或者倒轉都處理到，同一份 PDF 每頁方向唔同都得。'],
+    title: ['Reading the drawings automatically', '圖則自動讀取'],
+    what: [
+      'The app extracts each sheet’s drawing number, title and revision and fills the register.',
+      '系統會自動抽取每張圖則的圖號、標題及 Revision 並填入登記表。',
     ],
-    warn: 'AI 睇圖讀出嚟嘅行會標黃。實測**編號類字串會讀錯**（FD-08 讀成 0D-08）。儲存之前必須逐行對返張圖。',
+    points: [
+      [
+        'PDF with a text layer (exported from CAD)',
+        'Instant, near-perfect, and needs no model at all.',
+        '即時完成，準確度極高，且毋須使用任何模型。',
+      ],
+      [
+        'Scanned or image-only PDF',
+        'Read by the local AI model, about five seconds a page. Sideways and upside-down pages are handled, including a file whose pages differ.',
+        '由本機 AI 模型讀取，每頁約五秒。可處理打橫或倒轉的頁面，即使同一檔案內各頁方向不同亦可。',
+      ],
+    ],
+    warn: [
+      'Rows read from an image are highlighted. In testing the model misread reference codes (FD-08 read as 0D-08). Check every row against the drawing before saving.',
+      '由影像讀取的資料行會被標示。測試中模型曾誤讀編號（FD-08 讀成 0D-08）。儲存前務必逐行核對圖則。',
+    ],
   },
 
   reportCoverRead: {
-    title: 'Report 參考編號同標題',
-    what: '系統打開報告封面（第一頁），讀返文件本身寫住嘅參考編號、標題同修訂次數。',
-    body: [
-      '同一次讀取仲會攞到日期、BD 檔案編號同三位簽署人。',
-      '封面讀唔到或者報告太大（逾時 45 秒），會退回命名慣例，畫面會話你知係邊種情況。',
+    title: ['Report reference and title', '報告參考編號及標題'],
+    what: [
+      'The app opens the report’s cover page and takes the reference number, title and amendment the document itself carries.',
+      '系統會開啟報告封面，讀取文件本身所載的參考編號、標題及修訂次數。',
     ],
-    warn: '封面係掃描件時，地址同人名讀得準，但**參考編號會讀錯**（DGP0101-FD&PC-01 讀成 DGPP101-FBPCP-01）。編號一定要自己核對。',
+    body: [
+      [
+        'The same read also picks up the date, the BD reference and all three signatories.',
+        '同一次讀取亦會取得日期、BD 檔案編號及三位簽署人。',
+      ],
+      [
+        'If the cover cannot be read, or the report is too large (45-second limit), the naming convention is used instead and the screen says which applied.',
+        '若封面無法讀取，或報告過大（45 秒上限），系統會改用命名慣例，畫面會顯示實際採用的方式。',
+      ],
+    ],
+    warn: [
+      'On a scanned cover the address and names read accurately, but reference codes do not (DGP0101-FD&PC-01 read as DGPP101-FBPCP-01). Always check the reference yourself.',
+      '封面為掃描件時，地址及人名讀取準確，惟參考編號會出錯（DGP0101-FD&PC-01 讀成 DGPP101-FBPCP-01）。編號務必自行核對。',
+    ],
   },
 
   // ---- audit -------------------------------------------------------------
   designChange: {
-    title: 'Design Change',
-    what: '每條 submission 一張，總結「點解要做呢次 submission」。',
-    body: ['會由 Stage 1 嘅 Incoming Design Materials 自動填入，並帶三種活連結：incoming 檔案、Register 圖則 issue、Register 計算書 issue。'],
+    title: ['Design Change', '設計變更'],
+    what: [
+      'One sheet per submission, summarising why this submission was made.',
+      '每次 submission 一頁，總結進行該次 submission 的原因。',
+    ],
+    body: [
+      [
+        'Filled from the Stage 1 Incoming Design Materials, with three kinds of live link: the incoming file, the register’s drawing issue, and the register’s calculation issue.',
+        '內容由 Stage 1 的 Incoming Design Materials 自動填入，並附三類連結：外來檔案、登記表的圖則 issue，以及登記表的計算書 issue。',
+      ],
+    ],
   },
 
   readWithAI: {
-    title: 'Read materials with AI',
-    what: '打開呢條 submission 喺 Stage 1 登記過嘅 incoming material，讀內容，撮成一句 Description of Change。',
-    body: [
-      '**撳咗先會讀** —— 唔撳嘅話系統唔會自動去攞內容。',
-      '重複撳係安全嘅，會更新同一行，唔會產生重複。',
+    title: ['Read materials with AI', '以 AI 讀取資料'],
+    what: [
+      'Opens this submission’s Stage 1 incoming materials, reads them, and summarises each into one Description of Change.',
+      '開啟本次 submission 於 Stage 1 登記的外來資料，讀取內容並各自撮要為一句 Description of Change。',
     ],
     points: [
-      ['讀得到', 'PDF、Word .docx、Excel .xlsx、Outlook .eml、CAD .dxf'],
-      ['讀唔到', 'ZIP、RAR、7z、.msg、.dwg —— 會列出原因，唔會靜靜當空白'],
-      ['見到「local model not running」', '接駁唔到本機模型。文字照抽咗，只係冇撮要，自己打就得。'],
+      ['Readable', 'PDF, Word .docx, Excel .xlsx, Outlook .eml, CAD .dxf', 'PDF、Word .docx、Excel .xlsx、Outlook .eml、CAD .dxf'],
+      [
+        'Not readable',
+        'ZIP, RAR, 7z, .msg, .dwg — each is listed with its reason, never silently left blank.',
+        'ZIP、RAR、7z、.msg、.dwg —— 系統會逐項列出原因，不會靜默留空。',
+      ],
+      [
+        'If you see "local model not running"',
+        'The local model is unreachable. The text was still extracted; only the summary is missing, so type it yourself.',
+        '表示無法連接本機模型。文字已成功抽取，僅欠撮要，自行填寫即可。',
+      ],
+    ],
+    body: [
+      [
+        '**Nothing is read until you press it** — the app does not fetch material contents on its own.',
+        '**必須按下此鍵才會讀取** —— 系統不會自行讀取資料內容。',
+      ],
+      [
+        'Pressing it again is safe: rows are updated in place, never duplicated.',
+        '重複按下屬安全操作：系統會更新原有資料行，不會產生重複。',
+      ],
     ],
   },
 
   checklist: {
-    title: 'Checklist',
-    what: 'BD 設計提交檢查表。',
+    title: ['Checklist', '檢查表'],
+    what: ['The Buildings Department design submission checklist.', '屋宇署設計提交檢查表。'],
     body: [
-      '**只有 Foundation、Pile Cap、ELS 三類先會有**，每條 submission 一張。',
-      '同一類別第二次或以後嘅 submission，會自動抄上一次已填好嗰份，你只需要改有變嘅項目。',
+      [
+        'Only Foundation, Pile Cap and ELS have one, and there is one per submission.',
+        '僅 Foundation、Pile Cap 及 ELS 三類設有檢查表，每次 submission 一張。',
+      ],
+      [
+        'From the second submission of the same type onwards, the previous completed sheet is copied over, so you only amend what changed.',
+        '同類別第二次或以後的 submission，會自動複製上一份已填妥的版本，只須修改有變動的項目。',
+      ],
     ],
   },
 
   editableFields: {
-    title: '淺藍色底 = 可以改',
-    what: '畫面上淺藍色底色嘅格代表可以人手輸入或修改，白色嗰啲係系統推導出嚟。',
+    title: ['Pale blue means editable', '淺藍色代表可編輯'],
+    what: [
+      'Fields with a pale blue background can be typed in or amended; white ones are derived by the system.',
+      '底色為淺藍的欄位可供輸入或修改；白色欄位由系統推導產生。',
+    ],
   },
 
   signatories: {
-    title: '簽署人點樣填',
-    what: '由項目自動推導，唔使每次揀。',
+    title: ['How signatories are filled', '簽署人的填寫方式'],
+    what: ['Derived from the project — no need to choose each time.', '由專案自動推導，毋須每次選擇。'],
     points: [
-      ['Prepared by', '該項目嘅 Design 負責人'],
-      ['Checked / Reviewed by', 'Lau Shing Chi (Crimson)'],
-      ['Approved by', 'Kin Wing 項目：Wai Hon Man；DrilTech 項目：Lam Hoi Fan (James)'],
+      ['Prepared by', 'The project’s Design lead.', '該專案的設計負責人。'],
+      ['Checked / Reviewed by', 'Lau Shing Chi (Crimson).', 'Lau Shing Chi (Crimson)。'],
+      [
+        'Approved by',
+        'Wai Hon Man for Kin Wing projects; Lam Hoi Fan (James) for DrilTech.',
+        'Kin Wing 專案為 Wai Hon Man；DrilTech 專案為 Lam Hoi Fan (James)。',
+      ],
     ],
-    body: ['每份文件都留咗實體簽名位置。'],
+    body: [['Each document leaves room for a physical signature.', '每份文件均已預留實體簽名位置。']],
   },
 
   printA4: {
-    title: '列印',
-    what: '三份文件都撐 A4 列印，表格標題每一頁都會重印。',
+    title: ['Printing', '列印'],
+    what: [
+      'All three documents print on A4, and table headings repeat on every page.',
+      '三份文件均支援 A4 列印，表格標題會在每頁重複顯示。',
+    ],
     body: [
-      '用 Chrome，紙張揀 A4。瀏覽器自己嘅頁首頁尾（網址、日期）已經關咗，只保留頁數。',
-      '畫面上嘅操作元件（掣、提示、呢個 ? 本身）唔會印出嚟。',
+      [
+        'Use Chrome and select A4. The browser’s own header and footer (address, date) are already suppressed; only the page number remains.',
+        '請使用 Chrome 並選擇 A4。瀏覽器本身的頁首及頁尾（網址、日期）已停用，僅保留頁碼。',
+      ],
+      [
+        'On-screen controls — buttons, notices, and this (?) itself — are not printed.',
+        '畫面上的操作元件（按鈕、提示，以及此 (?) 本身）不會列印出來。',
+      ],
     ],
   },
 };
