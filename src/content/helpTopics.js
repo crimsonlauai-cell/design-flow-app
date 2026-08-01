@@ -136,10 +136,15 @@ export const HELP = {
   approvalRegisterPanel: {
     title: ['Approval Register', '審批登記表（Approval Register）'],
     what: [
-      'A record of which drawings the authority approved or disapproved, and at which revision.',
-      '記錄當局批准或不批准哪些圖則，以及當時的 Revision。',
+      'The authority’s decisions for this package: the drawings approved and their revisions, with each decision letter.',
+      '記錄當局就本 package 作出的決定：獲批圖則及其 Revision，並附各決定信件。',
     ],
     points: [
+      [
+        'A disapproval has no drawings',
+        'The authority returns no drawing set when it disapproves — a "disapproved drawing" does not exist, so nothing is uploaded and that column holds the disapproval letter alone.',
+        '當局不批准時並不會發還圖則 —— 並無「不批准圖則」此一文件，故毋須上傳，該欄僅載有不批准信。',
+      ],
       [
         'One submission occupies one column',
         'Regenerating asks you to confirm an overwrite; it never quietly adds a second column.',

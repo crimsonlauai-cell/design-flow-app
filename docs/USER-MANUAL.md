@@ -252,11 +252,12 @@ ISO 9001 嘅發出登記表，一個矩陣：**每個 Issue 一個直行，每�
 
 **位置：Project 頁**（喺項目資料同 Submission Packages 之間），**唔喺 ISO 9001 審核文件入面**。
 
-同 Outgoing Register 一樣嘅矩陣邏輯，記錄當局批咗／唔批邊啲圖、當時係邊個 Revision。三個分別：
+同 Outgoing Register 一樣嘅矩陣邏輯，記錄當局每個決定：獲批嘅圖則同當時嘅 Revision，加埋嗰封決定信。四個分別：
 
-1. **冇 Report 表** —— 批准係針對圖則同信件
-2. **圖則行上面有兩行固定行**：Approval Letter、Disapproval Letter
-3. **Decision 編號用 `AR-01`、`AR-02`**，刻意同 Register 嘅 Issue 編號（`F1`、`E1`）唔同款，避免混淆
+1. **不批准冇圖則** —— 當局唔批准時唔會發還圖則，根本冇「不批准圖則」呢種文件，所以嗰個直行淨係得封不批准信
+2. **冇 Report 表** —— 批准係針對圖則同信件
+3. **圖則行上面有兩行固定行**：Approval Letter、Disapproval Letter
+4. **Decision 編號用 `AR-01`、`AR-02`**，刻意同 Register 嘅 Issue 編號（`F1`、`E1`）唔同款，避免混淆
 
 每個有檔案嘅格都有連結：Decision 標題 → 該次嘅批准圖則；信件行嘅剔 → 該封信。
 

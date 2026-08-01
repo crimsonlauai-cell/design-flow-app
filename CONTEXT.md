@@ -107,8 +107,10 @@ NOT a document Version, even though both can read "R1"; the two sequences are in
 _Avoid_: Version, dispatch
 
 **Approval Register**:
-The Register of authority Outcomes for a Package — which drawings were approved or
-disapproved, at which Revision, with the decision letters linked.
+The Register of authority Outcomes for a Package: one column per Decision, holding that
+decision's letter and — for an Approval — the drawings that were approved, at the Revision
+approved. A Disapproval returns no drawings at all; there is no such thing as a
+"disapproved drawing set", so that column carries the letter alone.
 _Avoid_: Approval Record
 
 **Decision** _(in the Approval Register)_:
