@@ -452,11 +452,23 @@ async function visionReadPage(page, { preferredRegion, preferredAngle, samples =
     // and is turned anyway, which is why it is only one input among three.
     const angles = angleOrder(hint, page.rotate, preferredAngle);
 
+    // Taking the first plausible answer is NOT good enough. Measured: a sheet
+    // scanned 90 degrees over was read at angle 0 as "F103" — sideways text the
+    // model half-recognised, plausible enough to pass the gate, so the search
+    // stopped before ever trying the right way up. The remembered-angle
+    // shortcut made it worse by putting the previous page's angle first, which
+    // is exactly the case of pages that differ.
+    //
+    // So only a UNANIMOUS reading ends the search; anything less is kept as a
+    // candidate while the other angles are tried, and the best agreement wins.
+    let best = null;
     for (const deg of angles) {
       const hit = await voteOverRegions(raster, regions, samples, deg, signal);
-      if (hit) return { ...hit, angle: deg };
+      if (!hit) continue;
+      if (hit.agreement === hit.samples) return { ...hit, angle: deg };
+      if (!best || hit.agreement > best.agreement) best = { ...hit, angle: deg };
     }
-    return null;
+    return best;
   } finally {
     raster.release();
   }
