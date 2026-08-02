@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { ROLES, OTHERS_PACKAGE } from '../models/schema';
 import { getStorage } from '../services/storage';
+import { readIdentity, writeIdentity, clearIdentity, joinRoster } from '../lib/identity';
 import { todayISO } from '../lib/dates';
 
 // ---------------------------------------------------------------------------
@@ -59,12 +60,28 @@ function normalizePackagesDoc(data) {
   };
 }
 
+const stored = readIdentity();
+
 export const useStore = create((set, get) => ({
   // ----- Session ----------------------------------------------------------
-  role: ROLES.DESIGN,
-  currentUser: 'Lau Shing Chi (Crimson)_D',
-  setRole: (role) => set({ role }),
+  // Nobody is signed in until they say who they are (see IdentityGate). The old
+  // hardcoded name made every tester the same person, which left ownership —
+  // "you may only edit your own records" — impossible to exercise.
+  role: stored?.role || ROLES.DESIGN,
+  currentUser: stored?.name || '',
+  signedIn: !!stored?.name,
+  setRole: (role) => {
+    set({ role });
+    const id = { name: get().currentUser, role };
+    writeIdentity(id);
+    joinRoster(id).catch(() => {});
+  },
   setUser: (currentUser) => set({ currentUser }),
+  signIn: ({ name, role }) => set({ currentUser: name, role, signedIn: true }),
+  signOut: () => {
+    clearIdentity();
+    set({ currentUser: '', signedIn: false });
+  },
 
   // ----- Notifications (in-app bell) --------------------------------------
   notifications: [],

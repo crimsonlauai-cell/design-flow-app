@@ -1,28 +1,33 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Bell, ChevronDown, ShieldCheck, LayoutDashboard, TriangleAlert, Trash2 } from 'lucide-react';
+import { Bell, ChevronDown, ShieldCheck, LayoutDashboard, TriangleAlert, Trash2, LogOut } from 'lucide-react';
 import { useStore } from '../store/useStore';
 import { ROLES } from '../models/schema';
-import { mockUsers } from '../data/mockUsers';
+import { SELECTABLE_ROLES, loadRoster } from '../lib/identity';
 import { isLocalMode } from '../services/storage';
 import ConfirmHost from '../components/ConfirmHost';
 import logo from '../../Resource/Company Logo/logo.jpg';
 import HelpTip from '../components/HelpTip';
 
-// Identity switcher (stands in for login until CMP). Picking a person sets BOTH
-// currentUser (ownership: edit/delete only your own records) and their role.
+// Who you are, and what role you are exercising.
+//
+// It no longer offers a fixed cast of people: testers register themselves (see
+// IdentityGate), so this shows YOUR identity, lets you change your own role,
+// and lists everyone else who has joined — useful for checking that you cannot
+// touch their records, which is the whole point of having separate names.
 function RoleSwitcher() {
   const role = useStore((s) => s.role);
   const currentUser = useStore((s) => s.currentUser);
   const setRole = useStore((s) => s.setRole);
-  const setUser = useStore((s) => s.setUser);
+  const signOut = useStore((s) => s.signOut);
   const [open, setOpen] = useState(false);
+  const [roster, setRoster] = useState([]);
 
-  const pick = (u) => {
-    setUser(u.name);
-    setRole(u.role);
-    setOpen(false);
-  };
+  useEffect(() => {
+    if (open) loadRoster().then(setRoster).catch(() => setRoster([]));
+  }, [open]);
+
+  const others = roster.filter((u) => u.name !== currentUser);
 
   return (
     <div className="relative">
@@ -41,24 +46,52 @@ function RoleSwitcher() {
         <HelpTip topic="ownership" />
       </span>
       {open && (
-        <div className="glass-strong absolute right-0 mt-2 w-64 rounded-xl p-1.5 z-50">
-          <p className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-            Switch identity
+        <div className="glass-strong absolute right-0 mt-2 w-72 rounded-xl p-1.5 z-50">
+          <p className="px-3 pb-1 pt-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+            Signed in as / 目前身份
           </p>
-          {mockUsers.map((u) => (
+          <p className="px-3 pb-2 text-sm font-semibold text-slate-800">{currentUser}</p>
+
+          <p className="border-t border-white/60 px-3 pb-1 pt-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+            My role / 我的角色
+          </p>
+          {SELECTABLE_ROLES.concat(ROLES.ADMIN).map((r) => (
             <button
-              key={u.name}
-              onClick={() => pick(u)}
-              className={`w-full rounded-lg px-3 py-2 text-left transition ${
-                u.name === currentUser ? 'bg-brand text-white' : 'text-slate-700 hover:bg-brand-light'
+              key={r}
+              onClick={() => {
+                setRole(r);
+                setOpen(false);
+              }}
+              className={`w-full rounded-lg px-3 py-1.5 text-left text-sm transition ${
+                r === role ? 'bg-brand text-white' : 'text-slate-700 hover:bg-brand-light'
               }`}
             >
-              <span className="block text-sm font-medium">{u.name}</span>
-              <span className={`block text-[10px] ${u.name === currentUser ? 'text-blue-100' : 'text-slate-500'}`}>
-                {u.role}
-              </span>
+              {r}
             </button>
           ))}
+
+          {others.length > 0 && (
+            <>
+              <p className="border-t border-white/60 px-3 pb-1 pt-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                Also testing / 其他測試者
+              </p>
+              <div className="max-h-40 overflow-y-auto px-3 pb-1">
+                {others.map((u) => (
+                  <p key={u.name} className="py-0.5 text-xs text-slate-600">
+                    {u.name} <span className="text-slate-400">· {u.role}</span>
+                  </p>
+                ))}
+              </div>
+            </>
+          )}
+
+          <button
+            onClick={signOut}
+            className="mt-1 flex w-full items-center gap-2 border-t border-white/60 px-3 py-2 text-left text-xs text-slate-600 transition hover:text-status-red"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            Sign in as someone else / 改用其他身份
+          </button>
         </div>
       )}
     </div>

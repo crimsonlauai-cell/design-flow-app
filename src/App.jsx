@@ -1,4 +1,6 @@
 import { HashRouter, Routes, Route } from 'react-router-dom';
+import { useStore } from './store/useStore';
+import IdentityGate from './components/IdentityGate';
 import MainLayout from './layouts/MainLayout';
 import Dashboard from './views/Dashboard';
 import ProjectDetail from './views/ProjectDetail';
@@ -7,6 +9,12 @@ import CleanupQueue from './views/CleanupQueue';
 import AuditView from './views/AuditView';
 
 function App() {
+  const signedIn = useStore((s) => s.signedIn);
+
+  // Nothing is reachable until someone has said who they are — otherwise their
+  // uploads would be filed under an empty owner.
+  if (!signedIn) return <IdentityGate />;
+
   return (
     <HashRouter>
       <MainLayout>
