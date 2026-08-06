@@ -1,10 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Save, Loader2, Copy, ClipboardList } from 'lucide-react';
+import { Check, Save, Loader2, Copy, ClipboardList, Trash2 } from 'lucide-react';
 import clsx from 'clsx';
 import { useStore } from '../../store/useStore';
 import { can, ACTIONS } from '../../lib/permissions';
+import { ROLES } from '../../models/schema';
 import { CHECKLIST_TEMPLATES } from '../../models/checklistTemplates';
-import { normalizeChecklists, buildSheet, putSheet, getSheet, completionOf } from '../../models/checklist';
+import {
+  normalizeChecklists,
+  buildSheet,
+  putSheet,
+  getSheet,
+  completionOf,
+  dropSheet,
+} from '../../models/checklist';
 import { signatoriesFor, backfillSignatories } from '../../lib/signatories';
 import PrintableSheet from './PrintableSheet';
 import { Badge, Button, EmptyState } from '../ui';
@@ -45,6 +53,8 @@ export default function ChecklistSheet({ project, pkg, submissions = [], initial
   const [dirty, setDirty] = useState(false);
 
   const editable = can(role, ACTIONS.MANAGE);
+  const isAdmin = role === ROLES.ADMIN;
+  const confirm = useStore((st) => st.confirm);
 
   const docRef = useRef(doc);
   docRef.current = doc;
@@ -94,6 +104,28 @@ export default function ChecklistSheet({ project, pkg, submissions = [], initial
     // The names render every time regardless, and persist on the next save.
     setDirty(false);
   }, [loaded, active, doc, pkgType, submissions, project]);
+
+  // Nothing could clear a checklist before — a sheet filled against the wrong
+  // submission had to be un-ticked by hand, item by item, across 96 rows.
+  const resetSheet = async () => {
+    const ok = await confirm({
+      title: 'Reset this checklist?',
+      message:
+        'Every answer on this submission’s checklist is cleared and the sheet rebuilds from the blank template. Other submissions are untouched. This is written immediately.',
+      confirmLabel: 'Reset checklist',
+    });
+    if (!ok) return;
+    setSaving(true);
+    try {
+      const next = dropSheet(docRef.current, pkgType, active);
+      await saveAuditDoc(project.id, 'checklist', next);
+      setDoc(normalizeChecklists(next));
+      setDirty(false);
+      setAuditDirty(false);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const save = async () => {
     setSaving(true);
@@ -182,6 +214,11 @@ export default function ChecklistSheet({ project, pkg, submissions = [], initial
             <span className="inline-flex items-center gap-1 text-xs font-semibold text-status-green">
               <Check className="h-4 w-4" /> Saved
             </span>
+          )}
+          {isAdmin && savedAlready && (
+            <Button size="sm" variant="secondary" icon={Trash2} disabled={saving} onClick={resetSheet}>
+              Reset
+            </Button>
           )}
           {editable && (
             <Button size="sm" icon={saving ? Loader2 : Save} disabled={saving} onClick={save}>

@@ -229,6 +229,28 @@ export function nextReportRefNo(reportSheet, projectId, abbrev) {
  * Pure: returns a new sheet.
  * @param {Array<{drawingNo:string, drawingTitle:string, revision:string}>} entries
  */
+/**
+ * Undo one issue: drop its column and every revision recorded under it.
+ *
+ * A row left with no revisions at all is dropped too — a drawing only ever
+ * appeared in the register because some issue sent it out, so once that issue
+ * is gone the row is asserting nothing.
+ */
+export function removeIssue(sheet, issueId) {
+  if (!sheet) return sheet;
+  return {
+    ...sheet,
+    issues: (sheet.issues || []).filter((i) => i.id !== issueId),
+    rows: (sheet.rows || [])
+      .map((r) => {
+        const cells = { ...r.cells };
+        delete cells[issueId];
+        return { ...r, cells };
+      })
+      .filter((r) => Object.keys(r.cells).length > 0),
+  };
+}
+
 export function applyIssue(sheet, sheetKey, { date, source, file, entries }) {
   const base = sheet || emptySheet();
   const issue = makeIssue({ no: nextIssueNo(base, sheetKey), date, source, file });

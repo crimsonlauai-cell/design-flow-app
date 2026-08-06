@@ -1,10 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
-import { Stamp, Plus, X, Check, Save, Loader2, FileDown, Mail, ChevronDown, ChevronUp } from 'lucide-react';
+import { Stamp, Plus, X, Check, Save, Loader2, FileDown, Mail, ChevronDown, ChevronUp, Trash2 } from 'lucide-react';
 import clsx from 'clsx';
 import { useStore } from '../store/useStore';
 import { can, ACTIONS } from '../lib/permissions';
+import { ROLES } from '../models/schema';
 import { downloadDocument } from '../lib/upload';
-import { normalizeRecord, emptyRecord, sheetTitle, LETTER_ROWS } from '../models/approvalRegister';
+import {
+  normalizeRecord,
+  emptyRecord,
+  sheetTitle,
+  LETTER_ROWS,
+  removeIssue,
+  emptySheet,
+} from '../models/approvalRegister';
 import { makeDrawingRow } from '../models/outgoingRegister';
 import { Badge, Button, EmptyState, GlassCard } from './ui';
 
@@ -60,6 +68,8 @@ export default function ApprovalRegisterPanel({ project, packages = [] }) {
   const [open, setOpen] = useState(false);
 
   const editable = can(role, ACTIONS.MANAGE);
+  const isAdmin = role === ROLES.ADMIN;
+  const confirm = useStore((st) => st.confirm);
 
   const docRef = useRef(doc);
   docRef.current = doc;
@@ -110,6 +120,29 @@ export default function ApprovalRegisterPanel({ project, packages = [] }) {
       letters: { ...s.letters, [key]: { ...s.letters?.[key], [issueId]: { ...s.letters?.[key]?.[issueId], mark: v } } },
     }));
 
+  // A decision generated in error could be edited cell by cell but never
+  // withdrawn, and a sheet could not be emptied at all. Both now possible —
+  // still behind the save gate, so nothing is written until Save.
+  const deleteDecision = async (issue) => {
+    const ok = await confirm({
+      title: `Delete decision ${issue.no}?`,
+      message: `This removes the whole ${issue.no} column${
+        issue.date ? ` (${issue.date})` : ''
+      }, its letter marks and every revision recorded under it. Drawings left with no revisions are removed too. Nothing is written until you Save.`,
+      confirmLabel: 'Delete decision',
+    });
+    if (ok) mutate((sh) => removeIssue(sh, issue.id));
+  };
+
+  const resetSheet = async () => {
+    const ok = await confirm({
+      title: `Clear the ${pkgName} register?`,
+      message: `All ${sheet.issues.length} decision(s) and ${sheet.rows.length} drawing row(s) for this package are removed. Other packages are untouched. Nothing is written until you Save.`,
+      confirmLabel: 'Clear register',
+    });
+    if (ok) mutate(() => emptySheet());
+  };
+
   const save = async () => {
     setSaving(true);
     try {
@@ -137,6 +170,11 @@ export default function ApprovalRegisterPanel({ project, packages = [] }) {
             <span className="inline-flex items-center gap-1 text-xs font-semibold text-status-green">
               <Check className="h-4 w-4" /> Saved
             </span>
+          )}
+          {open && isAdmin && sheet.issues.length > 0 && (
+            <Button size="sm" variant="secondary" icon={Trash2} onClick={resetSheet}>
+              Clear register
+            </Button>
           )}
           {open && editable && totalDecisions > 0 && (
             <Button size="sm" icon={saving ? Loader2 : Save} disabled={saving || !dirty} onClick={save}>
@@ -232,12 +270,24 @@ export default function ApprovalRegisterPanel({ project, packages = [] }) {
                     <td className="border border-slate-400 px-2 py-1 font-semibold">Decision No.</td>
                     {sheet.issues.map((i) => (
                       <td key={i.id} className="border border-slate-400 px-1 py-1 text-center font-semibold">
-                        <FileLink
-                          label={i.no}
-                          fileUrl={i.fileUrl}
-                          fileName={i.fileName}
-                          title={i.fileName ? `Open ${i.fileName}` : undefined}
-                        />
+                        <span className="inline-flex items-center gap-1">
+                          <FileLink
+                            label={i.no}
+                            fileUrl={i.fileUrl}
+                            fileName={i.fileName}
+                            title={i.fileName ? `Open ${i.fileName}` : undefined}
+                          />
+                          {editable && (
+                            <button
+                              onClick={() => deleteDecision(i)}
+                              title={`Delete decision ${i.no}`}
+                              aria-label={`Delete decision ${i.no}`}
+                              className="no-print rounded p-0.5 text-slate-300 transition hover:text-status-red"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          )}
+                        </span>
                       </td>
                     ))}
                     <td className="w-6" />

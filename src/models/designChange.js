@@ -136,6 +136,14 @@ export function putSheet(doc, pkgType, submissionId, sheet) {
   };
 }
 
+/** Discard one submission's sheet so it rebuilds from the incoming materials. */
+export function dropSheet(doc, pkgType, submissionId) {
+  const base = normalizeDesignChanges(doc);
+  const forType = { ...(base.sheets[pkgType] || {}) };
+  delete forType[submissionId];
+  return { ...base, sheets: { ...base.sheets, [pkgType]: forType } };
+}
+
 export const makeChangeRow = ({ description = '', reference = '', incoming = null } = {}) => ({
   id: mkId('chg'),
   description,

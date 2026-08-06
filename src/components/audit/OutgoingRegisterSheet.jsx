@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Plus, X, Check, Save, Loader2, FileDown } from 'lucide-react';
+import { Plus, X, Check, Save, Loader2, FileDown, Trash2 } from 'lucide-react';
 import clsx from 'clsx';
 import { useStore } from '../../store/useStore';
 import { can, ACTIONS } from '../../lib/permissions';
+import { ROLES } from '../../models/schema';
 import { downloadDocument } from '../../lib/upload';
 import {
   REPORT_SHEET,
@@ -11,6 +12,8 @@ import {
   sheetTitle,
   makeDrawingRow,
   makeReportRow,
+  removeIssue,
+  emptySheet,
 } from '../../models/outgoingRegister';
 import { Badge, Button } from '../ui';
 
@@ -89,6 +92,8 @@ export default function OutgoingRegisterSheet({ project, sheetKey, packageName, 
     setAuditSaveHandler(() => save);
   };
 
+  const confirm = useStore((st) => st.confirm);
+  const isAdmin = role === ROLES.ADMIN;
   const setIssue = (id, patch) =>
     mutate((s) => ({ ...s, issues: s.issues.map((i) => (i.id === id ? { ...i, ...patch } : i)) }));
   const setRow = (id, patch) =>
@@ -99,6 +104,29 @@ export default function OutgoingRegisterSheet({ project, sheetKey, packageName, 
       rows: s.rows.map((r) => (r.id === rowId ? { ...r, cells: { ...r.cells, [issueId]: v } } : r)),
     }));
   const removeRow = (id) => mutate((s) => ({ ...s, rows: s.rows.filter((r) => r.id !== id) }));
+
+  // Undoing a whole issue, and clearing a sheet, are the two things that were
+  // missing: a column generated in error could be edited cell by cell but never
+  // withdrawn, and a sheet could not be emptied at all.
+  const deleteIssue = async (issue) => {
+    const ok = await confirm({
+      title: `Delete issue ${issue.no}?`,
+      message: `This removes the whole ${issue.no} column${
+        issue.date ? ` (${issue.date})` : ''
+      } and every revision recorded under it. Drawings left with no revisions are removed too. Nothing is written until you Save.`,
+      confirmLabel: 'Delete issue',
+    });
+    if (ok) mutate((sh) => removeIssue(sh, issue.id));
+  };
+
+  const resetSheet = async () => {
+    const ok = await confirm({
+      title: `Clear the ${sheetTitle(sheetKey)} sheet?`,
+      message: `All ${sheet.issues.length} issue(s) and ${sheet.rows.length} row(s) on this sheet are removed. Other sheets are untouched. Nothing is written until you Save.`,
+      confirmLabel: 'Clear sheet',
+    });
+    if (ok) mutate(() => emptySheet());
+  };
   const addRow = () =>
     mutate((s) => ({ ...s, rows: [...s.rows, isReport ? makeReportRow({}) : makeDrawingRow({})] }));
   // An issue column links back to the exact file it was generated from. Drive
@@ -142,6 +170,13 @@ export default function OutgoingRegisterSheet({ project, sheetKey, packageName, 
                 <Check className="h-4 w-4" /> Saved
               </span>
             )}
+            {/* Emptying a controlled register is an Admin decision, not an
+                everyday one — a mis-generated single issue has its own X. */}
+            {isAdmin && (sheet.issues.length > 0 || sheet.rows.length > 0) && (
+              <Button size="sm" variant="secondary" icon={Trash2} onClick={resetSheet}>
+                Clear sheet
+              </Button>
+            )}
             <Button size="sm" icon={saving ? Loader2 : Save} disabled={saving} onClick={save}>
               {saving ? 'Saving…' : 'Save'}
             </Button>
@@ -162,18 +197,30 @@ export default function OutgoingRegisterSheet({ project, sheetKey, packageName, 
               <td className="border border-slate-400 px-2 py-1 font-semibold">Issue No.</td>
               {sheet.issues.map((i) => (
                 <td key={i.id} className="border border-slate-400 px-1 py-1 text-center font-semibold">
-                  {i.fileUrl ? (
-                    <button
-                      onClick={() => openIssueFile(i)}
-                      title={`Open ${i.fileName || 'the issued drawings'}`}
-                      className="inline-flex items-center gap-0.5 text-brand underline decoration-dotted underline-offset-2 transition hover:text-brand-dark"
-                    >
-                      {i.no}
-                      <FileDown className="h-3 w-3" />
-                    </button>
-                  ) : (
-                    i.no
-                  )}
+                  <span className="inline-flex items-center gap-1">
+                    {i.fileUrl ? (
+                      <button
+                        onClick={() => openIssueFile(i)}
+                        title={`Open ${i.fileName || 'the issued drawings'}`}
+                        className="inline-flex items-center gap-0.5 text-brand underline decoration-dotted underline-offset-2 transition hover:text-brand-dark"
+                      >
+                        {i.no}
+                        <FileDown className="h-3 w-3" />
+                      </button>
+                    ) : (
+                      i.no
+                    )}
+                    {editable && (
+                      <button
+                        onClick={() => deleteIssue(i)}
+                        title={`Delete issue ${i.no}`}
+                        aria-label={`Delete issue ${i.no}`}
+                        className="no-print rounded p-0.5 text-slate-300 transition hover:text-status-red"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
+                  </span>
                 </td>
               ))}
               <td className="w-6" />

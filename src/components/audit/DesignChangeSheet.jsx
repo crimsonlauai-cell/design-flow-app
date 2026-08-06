@@ -1,8 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Save, Loader2, Plus, X, FileDown, Sparkles, Wand2, AlertTriangle } from 'lucide-react';
+import {
+  Check,
+  Save,
+  Loader2,
+  Plus,
+  X,
+  FileDown,
+  Sparkles,
+  Wand2,
+  AlertTriangle,
+  Trash2,
+} from 'lucide-react';
 import clsx from 'clsx';
 import { useStore, submissionKeyOf } from '../../store/useStore';
 import { can, ACTIONS } from '../../lib/permissions';
+import { ROLES } from '../../models/schema';
 import { downloadDocument } from '../../lib/upload';
 import { REPORT_SHEET, normalizeRegister } from '../../models/outgoingRegister';
 import {
@@ -16,6 +28,7 @@ import {
   issueForSubmission,
   incomingOf,
   mergeMaterialRows,
+  dropSheet,
 } from '../../models/designChange';
 import { signatoriesFor, SIGNATORY_TITLES, backfillSignatories } from '../../lib/signatories';
 import { getStorage, base64ToBytes } from '../../services/storage';
@@ -84,6 +97,8 @@ export default function DesignChangeSheet({ project, pkg, submission, pageNo, pa
   const [readReport, setReadReport] = useState(null); // [{ fileName, summary, skipped }]
 
   const editable = can(role, ACTIONS.MANAGE);
+  const isAdmin = role === ROLES.ADMIN;
+  const confirm = useStore((st) => st.confirm);
 
   const docRef = useRef(doc);
   docRef.current = doc;
@@ -140,6 +155,28 @@ export default function DesignChangeSheet({ project, pkg, submission, pageNo, pa
     // The names render every time regardless, and persist on the next save.
     setDirty(false);
   }, [loaded, active, doc, subState, pkgType, submission, project]);
+
+  // A sheet seeded from the wrong submission's materials had no way back —
+  // the rows had to be deleted one by one and the description retyped.
+  const resetSheet = async () => {
+    const ok = await confirm({
+      title: 'Reset this Design Change sheet?',
+      message:
+        'The description, rows and references on this submission’s sheet are cleared, and it rebuilds from the Stage 1 incoming materials. Other submissions are untouched. This is written immediately.',
+      confirmLabel: 'Reset sheet',
+    });
+    if (!ok) return;
+    setSaving(true);
+    try {
+      const next = dropSheet(docRef.current, pkgType, active);
+      await saveAuditDoc(project.id, 'designchange', next);
+      setDoc(normalizeDesignChanges(next));
+      setDirty(false);
+      setAuditDirty(false);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const save = async () => {
     setSaving(true);
@@ -257,6 +294,11 @@ export default function DesignChangeSheet({ project, pkg, submission, pageNo, pa
             <span className="inline-flex items-center gap-1 text-xs font-semibold text-status-green">
               <Check className="h-4 w-4" /> Saved
             </span>
+          )}
+          {isAdmin && savedAlready && (
+            <Button size="sm" variant="secondary" icon={Trash2} disabled={saving || reading} onClick={resetSheet}>
+              Reset
+            </Button>
           )}
           {editable && (
             <Button

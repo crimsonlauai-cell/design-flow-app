@@ -115,6 +115,20 @@ export function putSheet(doc, pkgType, submissionId, sheet) {
   };
 }
 
+/**
+ * Discard one submission's filled sheet so it rebuilds from the template.
+ *
+ * "Reset" rather than "delete": a checklist always exists for a submission that
+ * warrants one, so the useful operation is to clear the answers, not to remove
+ * the sheet from the world.
+ */
+export function dropSheet(doc, pkgType, submissionId) {
+  const base = normalizeChecklists(doc);
+  const forType = { ...(base.sheets[pkgType] || {}) };
+  delete forType[submissionId];
+  return { ...base, sheets: { ...base.sheets, [pkgType]: forType } };
+}
+
 /** How many entries are answered, for a progress read-out. */
 export function completionOf(pkgType, sheet) {
   const entries = entriesOf(pkgType);
