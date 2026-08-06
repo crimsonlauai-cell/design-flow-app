@@ -74,10 +74,12 @@ export default function IncomingMaterials({ project, pkg, submission, stage, rec
           remark: remark.trim(),
         })
       );
+      // Materials arrive in batches — same sender, same channel, same day. The
+      // choices made for one file are almost always right for the next, so they
+      // stay put and only the file-specific parts are cleared. (Received from
+      // already behaved this way; the others did not, which was just
+      // inconsistent.)
       setRemark('');
-      setChannel(CHANNELS[0]);
-      setOtherChannel('');
-      setReceivedDate(todayISO());
       setStagedFile(null);
       setSavedTick(true);
       setTimeout(() => setSavedTick(false), 2500);

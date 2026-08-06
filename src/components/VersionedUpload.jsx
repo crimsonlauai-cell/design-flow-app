@@ -286,13 +286,24 @@ export default function VersionedUpload({
     return { ...w, mine, counterKey, nextSeq, nextVersion: `${versionPrefix}${nextSeq}` };
   });
 
+  // The date last saved for each document type, so staging the next file does
+  // not send the user back to pick the same date again. A set of drawings
+  // issued on one day is uploaded as several files.
+  const [lastKeyDate, setLastKeyDate] = useState({});
+
   const stageFile = (docType, patch) =>
     setStaged((s) => ({
       ...s,
-      [docType]: { keyDate: todayISO(), note: '', ...(s[docType] || {}), ...patch },
+      [docType]: {
+        keyDate: lastKeyDate[docType] || todayISO(),
+        note: '',
+        ...(s[docType] || {}),
+        ...patch,
+      },
     }));
-  const clearStaged = (docType) =>
+  const clearStaged = (docType, keepKeyDate) =>
     setStaged((s) => {
+      if (keepKeyDate) setLastKeyDate((d) => ({ ...d, [docType]: keepKeyDate }));
       const next = { ...s };
       delete next[docType];
       return next;
@@ -334,7 +345,7 @@ export default function VersionedUpload({
           title: `${slot.label} ${slot.nextVersion} saved`,
           body: fileName,
         });
-        clearStaged(slot.docType);
+        clearStaged(slot.docType, item.keyDate);
       }
       setSavedTick(true);
       setTimeout(() => setSavedTick(false), 2500);

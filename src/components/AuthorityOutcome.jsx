@@ -103,7 +103,8 @@ function OutcomeUpload({ project, pkg, submission, docType, label, icon: Icon, r
         submission.id,
         createVersionRecord({ author: currentUser, role, stage: 3, docType, version: '', fileName, fileUrl, block: 'outcome', keyDate })
       );
-      setKeyDate(todayISO());
+      // Keep the date just used: an approval letter and its stamped drawings
+      // carry the same date, and they are uploaded one after the other.
       setStagedFile(null);
       onSaved?.();
     } catch (err) {
