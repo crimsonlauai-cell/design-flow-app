@@ -9,9 +9,10 @@ import { StorageProvider } from './StorageProvider';
 // ---------------------------------------------------------------------------
 
 // POST as text/plain so the browser skips the OPTIONS preflight GAS can't answer.
-function postGAS(url, data) {
+function postGAS(url, data, timeout) {
   return axios.post(url, JSON.stringify(data), {
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    ...(timeout ? { timeout } : {}),
   });
 }
 
@@ -29,6 +30,9 @@ function postGAS(url, data) {
 
 /** Successful calls land in 2-3s; 12s means something has gone wrong. */
 const CALL_TIMEOUT = 12000;
+/** Uploads carry a file, so they get longer than a state read. */
+const UPLOAD_TIMEOUT = 60000;
+const UPLOAD_ATTEMPTS = 3;
 const ATTEMPTS = 3;
 
 async function withRetry(label, fn) {
@@ -62,19 +66,51 @@ export class GoogleDriveProvider extends StorageProvider {
     return true;
   }
 
+  /**
+   * Uploads stall the same way reads do — a probe returned 404 after 30 seconds
+   * — and losing an upload is far more annoying than losing a read, because the
+   * file has to be picked again. So this retries too.
+   *
+   * The retry is deliberately narrow: only when the request never produced a
+   * usable response. If Apps Script answered and SAID it failed, that is an
+   * answer, and repeating it would just create a second copy of the file.
+   */
   async uploadDocument({ base64, fileName, mimeType, folderPath = [] }) {
-    const res = await postGAS(this.apiUrl, {
+    const payload = {
       type: 'upload',
       rootFolderId: this.rootFolderId,
       folderPath, // GAS getOrCreateFolder walks this under the root
       fileName,
       mimeType,
       fileBase64: base64,
-    });
-    if (res.data?.status === 'success' && res.data.fileUrl) {
-      return { fileUrl: res.data.fileUrl, fileId: res.data.fileId };
+    };
+
+    let transport;
+    for (let attempt = 1; attempt <= UPLOAD_ATTEMPTS; attempt += 1) {
+      let res;
+      try {
+        res = await postGAS(this.apiUrl, payload, UPLOAD_TIMEOUT);
+      } catch (e) {
+        transport = e;
+        if (attempt < UPLOAD_ATTEMPTS) {
+          await new Promise((r) => setTimeout(r, 800 * attempt));
+          continue;
+        }
+        break;
+      }
+      if (res.data?.status === 'success' && res.data.fileUrl) {
+        return { fileUrl: res.data.fileUrl, fileId: res.data.fileId };
+      }
+      // A real answer that says no. Report it as-is and stop.
+      throw new Error(
+        res.data?.message ||
+          `Google Drive rejected "${fileName}" without giving a reason. Nothing was saved — try again.`
+      );
     }
-    throw new Error(res.data?.message || 'Drive upload failed');
+    throw new Error(
+      `Could not reach Google Drive to upload "${fileName}" after ${UPLOAD_ATTEMPTS} attempts ` +
+        `(${transport?.message || 'no response'}). Nothing was saved — the file is still staged, so press Save again.`
+    );
   }
 
   async fetchDocument(ref) {
