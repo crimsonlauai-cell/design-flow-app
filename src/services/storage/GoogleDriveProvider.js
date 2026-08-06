@@ -30,8 +30,14 @@ function postGAS(url, data, timeout) {
 
 /** Successful calls land in 2-3s; 12s means something has gone wrong. */
 const CALL_TIMEOUT = 12000;
-/** Uploads carry a file, so they get longer than a state read. */
-const UPLOAD_TIMEOUT = 60000;
+/**
+ * Upload timeout, scaled to the payload. Measured against the live script:
+ * 500KB took 4.1s and 2MB took 6.4s, so a flat 60s meant a stalled request
+ * kept the user waiting a full minute — three times over — before admitting
+ * defeat. Failing sooner and retrying sooner is strictly better, because a
+ * stalled Apps Script call does not recover.
+ */
+const uploadTimeout = (base64) => 20000 + Math.ceil(base64.length / (1024 * 1024)) * 10000;
 const UPLOAD_ATTEMPTS = 3;
 const ATTEMPTS = 3;
 
@@ -89,7 +95,7 @@ export class GoogleDriveProvider extends StorageProvider {
     for (let attempt = 1; attempt <= UPLOAD_ATTEMPTS; attempt += 1) {
       let res;
       try {
-        res = await postGAS(this.apiUrl, payload, UPLOAD_TIMEOUT);
+        res = await postGAS(this.apiUrl, payload, uploadTimeout(base64));
       } catch (e) {
         transport = e;
         if (attempt < UPLOAD_ATTEMPTS) {
@@ -101,10 +107,22 @@ export class GoogleDriveProvider extends StorageProvider {
       if (res.data?.status === 'success' && res.data.fileUrl) {
         return { fileUrl: res.data.fileUrl, fileId: res.data.fileId };
       }
+      // Only a recognisable envelope counts as an answer. A stalling script
+      // eventually returns something that is not our JSON at all — an HTML
+      // error page — and treating that as "Drive refused this" stopped the
+      // retry on what was really a transport failure.
+      if (!res.data || typeof res.data.status !== 'string') {
+        transport = new Error('Apps Script returned an unrecognisable response');
+        if (attempt < UPLOAD_ATTEMPTS) {
+          await new Promise((r) => setTimeout(r, 800 * attempt));
+          continue;
+        }
+        break;
+      }
       // A real answer that says no. Report it as-is and stop.
       throw new Error(
-        res.data?.message ||
-          `Google Drive rejected "${fileName}" without giving a reason. Nothing was saved — try again.`
+        res.data.message ||
+          `Google Drive rejected "${fileName}". Nothing was saved — try again.`
       );
     }
     throw new Error(
