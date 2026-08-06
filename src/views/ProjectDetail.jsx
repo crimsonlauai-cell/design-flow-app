@@ -52,6 +52,13 @@ export function submissionName(type, attempt) {
   return attempt === ATTEMPTS[0] ? type : `${type} (${attempt})`;
 }
 
+/** Split a stored name back into the two controls that produced it. */
+export function splitSubmissionName(name) {
+  const m = String(name || '').match(/^(.*?)\s*\((\d+(?:st|nd|rd|th)\s*attempt)\)$/i);
+  if (m) return { type: m[1].trim(), attempt: m[2].toLowerCase() };
+  return { type: String(name || '').trim(), attempt: ATTEMPTS[0] };
+}
+
 function PackageModal({ open, onClose, onSave, existing }) {
   const [type, setType] = useState(existing?.type || PACKAGE_TYPES[0]);
   const [customName, setCustomName] = useState(existing?.type === OTHERS_PACKAGE ? existing.name : '');
@@ -105,6 +112,170 @@ function PackageModal({ open, onClose, onSave, existing }) {
           value={customName}
           onChange={(e) => setCustomName(e.target.value)}
         />
+      )}
+      {error && <p className="mt-3 text-xs text-status-red">{error}</p>}
+    </Modal>
+  );
+}
+
+/**
+ * Correcting a submission after the fact — the details people get wrong on the
+ * first pass: the number, the attempt, whether it is a major amendment, the
+ * target dates, the external designer.
+ *
+ * The submission's ID is deliberately NOT re-derived from a corrected name; see
+ * updateSubmission in the store. Renaming does change where future uploads land
+ * in Drive, so a submission that already has records says so.
+ */
+function EditSubmissionModal({ open, onClose, pkg, submission, existingNames = [], hasRecords, onSave }) {
+  const seed = splitSubmissionName(submission.name);
+  const [type, setType] = useState(
+    SUBMISSION_TYPES.includes(seed.type) ? seed.type : SUBMISSION_TYPES[0]
+  );
+  const [attempt, setAttempt] = useState(ATTEMPTS.includes(seed.attempt) ? seed.attempt : ATTEMPTS[0]);
+  const [major, setMajor] = useState(!!submission.majorAmendment);
+  const [externalDesigner, setExternalDesigner] = useState(!!submission.externalDesigner);
+  const [externalDesignerName, setExternalDesignerName] = useState(submission.externalDesigner || '');
+  const [targets, setTargets] = useState({
+    targetDraftDate: submission.targetDraftDate || '',
+    targetExternalDate: submission.targetExternalDate || '',
+    targetAuthorityDate: submission.targetAuthorityDate || '',
+  });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const setTarget = (key, value) => setTargets((t) => ({ ...t, [key]: value }));
+  const name = submissionName(type, attempt);
+  const renamed = name !== submission.name;
+  const duplicate = renamed && existingNames.includes(name);
+  const allDates = TARGET_DATES.every((d) => targets[d.key]);
+  const outOfOrder =
+    (targets.targetDraftDate &&
+      targets.targetExternalDate &&
+      targets.targetExternalDate < targets.targetDraftDate) ||
+    (targets.targetExternalDate &&
+      targets.targetAuthorityDate &&
+      targets.targetAuthorityDate < targets.targetExternalDate);
+
+  const submit = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await onSave({
+        name,
+        majorAmendment: major,
+        targets,
+        externalDesigner: externalDesigner ? externalDesignerName.trim() : '',
+      });
+      onClose();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      open={open}
+      title={`Edit Submission — ${submission.name}`}
+      help="addSubmission"
+      onClose={onClose}
+      width="max-w-2xl"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button disabled={!allDates || outOfOrder || duplicate || busy} onClick={submit}>
+            {busy ? 'Saving…' : 'Save Changes'}
+          </Button>
+        </>
+      }
+    >
+      <div className="mb-1 grid gap-4 sm:grid-cols-2">
+        <Select
+          label="Submission type"
+          options={SUBMISSION_TYPES}
+          value={type}
+          onChange={(e) => setType(e.target.value)}
+        />
+        <Select
+          label="Attempt"
+          options={ATTEMPTS}
+          value={attempt}
+          onChange={(e) => setAttempt(e.target.value)}
+        />
+      </div>
+      <p className="mb-4 text-xs text-slate-500">
+        Named <strong className="text-slate-700">{name}</strong>.
+      </p>
+      {duplicate && (
+        <p className="-mt-3 mb-4 text-xs text-status-red">
+          {name} already exists in this package.
+        </p>
+      )}
+      {renamed && hasRecords && (
+        <p className="-mt-3 mb-4 rounded-lg bg-amber-50 p-3 text-xs text-amber-800">
+          Renaming keeps every record and upload attached to this submission, but future uploads go
+          to a Drive folder named after the NEW name. Files already uploaded stay where they are.
+          <br />
+          更名不影響已有紀錄及檔案，惟日後上傳會存入以新名稱命名的 Drive 資料夾，原有檔案位置不變。
+        </p>
+      )}
+
+      <label className="mb-3 flex items-start gap-2.5 rounded-lg bg-white/60 p-3">
+        <input
+          type="checkbox"
+          checked={major}
+          onChange={(e) => setMajor(e.target.checked)}
+          className="mt-0.5 h-4 w-4 rounded border-slate-300 text-brand focus:ring-brand"
+        />
+        <span className="text-xs leading-relaxed text-slate-600">
+          <strong className="text-slate-800">Major Amendment</strong> — extends the statutory review window to 2
+          months (same as a 1st Submission).
+        </span>
+      </label>
+
+      <div className="mb-5 rounded-lg bg-white/60 p-3">
+        <label className="flex items-start gap-2.5">
+          <input
+            type="checkbox"
+            checked={externalDesigner}
+            onChange={(e) => {
+              setExternalDesigner(e.target.checked);
+              if (!e.target.checked) setExternalDesignerName('');
+            }}
+            className="mt-0.5 h-4 w-4 rounded border-slate-300 text-brand focus:ring-brand"
+          />
+          <span className="text-xs leading-relaxed text-slate-600">
+            <strong className="text-slate-800">External Designer Engaged</strong> — this submission uses an outside
+            consultant or freelance designer.
+          </span>
+        </label>
+        {externalDesigner && (
+          <Input
+            className="mt-2"
+            placeholder="Name of the external designer / consultant / freelancer…"
+            value={externalDesignerName}
+            onChange={(e) => setExternalDesignerName(e.target.value)}
+          />
+        )}
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-3">
+        {TARGET_DATES.map((d) => (
+          <Input
+            key={d.key}
+            label={d.label}
+            type="date"
+            value={targets[d.key]}
+            onChange={(e) => setTarget(d.key, e.target.value)}
+          />
+        ))}
+      </div>
+      {outOfOrder && (
+        <p className="mt-3 text-xs text-status-red">Target dates must run in workflow order.</p>
       )}
       {error && <p className="mt-3 text-xs text-status-red">{error}</p>}
     </Modal>
@@ -293,6 +464,7 @@ export default function ProjectDetail() {
   const loadPackages = useStore((s) => s.loadPackages);
   const addPackage = useStore((s) => s.addPackage);
   const updatePackage = useStore((s) => s.updatePackage);
+  const updateSubmission = useStore((s) => s.updateSubmission);
   const deletePackage = useStore((s) => s.deletePackage);
   const addSubmission = useStore((s) => s.addSubmission);
   const loadProjectSubmissionStates = useStore((s) => s.loadProjectSubmissionStates);
@@ -302,6 +474,7 @@ export default function ProjectDetail() {
   const [pkgModal, setPkgModal] = useState(null); // { editing?: pkg }
   const [subModal, setSubModal] = useState(null); // pkg
   const [confirmDelete, setConfirmDelete] = useState(null); // pkg
+  const [subEdit, setSubEdit] = useState(null); // { pkg, submission }
 
   // Packages first, then every submission's state so each row can show where it
   // stands (in progress, or the outcome it finished on).
@@ -449,7 +622,19 @@ export default function ProjectDetail() {
                       const late = !st.done && left !== null && left < 0;
                       const soon = !st.done && left !== null && left >= 0 && left <= 7;
                       return (
-                        <li key={s.id}>
+                        <li key={s.id} className="relative">
+                          {/* Outside the Link, not inside it: a button nested in an
+                              anchor is invalid, and the row is one big link. */}
+                          {allowManage && (
+                            <button
+                              onClick={() => setSubEdit({ pkg, submission: s })}
+                              title={`Edit ${s.name}`}
+                              aria-label={`Edit ${s.name}`}
+                              className="absolute right-2 top-2 z-10 rounded-lg p-1.5 text-slate-400 transition hover:bg-white hover:text-brand"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                           <Link
                             to={`/project/${project.id}/package/${pkg.id}/submission/${s.id}`}
                             className="group flex flex-wrap items-center gap-4 px-6 py-4 transition hover:bg-white/50"
@@ -570,6 +755,23 @@ export default function ProjectDetail() {
           existingNames={submissionsOf(subModal.id).map((s) => s.name)}
           onClose={() => setSubModal(null)}
           onCreate={(payload) => addSubmission(projectId, subModal.id, payload)}
+        />
+      )}
+
+      {subEdit && (
+        <EditSubmissionModal
+          open
+          pkg={subEdit.pkg}
+          submission={subEdit.submission}
+          existingNames={submissionsOf(subEdit.pkg.id).map((s) => s.name)}
+          hasRecords={
+            (submissionStates[submissionKeyOf(project.id, subEdit.pkg.id, subEdit.submission.id)]?.records || [])
+              .length > 0
+          }
+          onClose={() => setSubEdit(null)}
+          onSave={(payload) =>
+            updateSubmission(projectId, subEdit.pkg.id, subEdit.submission.id, payload)
+          }
         />
       )}
 

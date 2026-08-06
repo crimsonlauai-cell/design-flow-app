@@ -197,6 +197,49 @@ export const useStore = create((set, get) => ({
     });
   },
 
+  /**
+   * Correct a submission that was entered wrongly — its name, whether it is a
+   * major amendment, its target dates, the external designer.
+   *
+   * The ID NEVER changes, even when the name does. It is the key the whole
+   * record stream hangs off (`projectId/packageId/submissionId`) and the URL
+   * people bookmark; re-deriving it from a corrected name would orphan every
+   * upload and comment already filed against it.
+   *
+   * Renaming does move where FUTURE uploads land in Drive, since the folder is
+   * named after the submission. Files already there stay where they are — the
+   * caller warns about that when the submission has records.
+   */
+  async updateSubmission(projectId, packageId, submissionId, patch) {
+    const doc = get().projectPackages[projectId] || emptyPackagesDoc();
+    const list = doc.submissions[packageId] || [];
+    const current = list.find((s) => s.id === submissionId);
+    if (!current) throw new Error('That submission no longer exists.');
+
+    const name = (patch.name ?? current.name).trim();
+    if (list.some((s) => s.id !== submissionId && s.name === name)) {
+      throw new Error(`"${name}" already exists in this package.`);
+    }
+
+    const next = {
+      ...current,
+      name,
+      majorAmendment: patch.majorAmendment ?? current.majorAmendment,
+      targetDraftDate: patch.targets?.targetDraftDate ?? current.targetDraftDate,
+      targetExternalDate: patch.targets?.targetExternalDate ?? current.targetExternalDate,
+      targetAuthorityDate: patch.targets?.targetAuthorityDate ?? current.targetAuthorityDate,
+      externalDesigner: (patch.externalDesigner ?? current.externalDesigner ?? '').trim(),
+    };
+    await get()._persistPackages(projectId, {
+      ...doc,
+      submissions: {
+        ...doc.submissions,
+        [packageId]: list.map((s) => (s.id === submissionId ? next : s)),
+      },
+    });
+    return next;
+  },
+
   async addSubmission(projectId, packageId, { name, majorAmendment = false, targets = {}, externalDesigner = '' }) {
     const doc = get().projectPackages[projectId] || emptyPackagesDoc();
     const list = doc.submissions[packageId] || [];
