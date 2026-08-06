@@ -112,12 +112,24 @@ export class GoogleDriveProvider extends StorageProvider {
       if (res.data?.status === 'success' && res.data.fileUrl) {
         return { fileUrl: res.data.fileUrl, fileId: res.data.fileId };
       }
+      // `connected` is doGet's ping reply. Getting it back from a POST means
+      // Apps Script served the request as a GET — the body never arrived, so
+      // doPost never ran and nothing was written. Measured on a 13MB upload:
+      // HTTP 200, {"status":"connected"}, after 207 seconds. Reporting that as
+      // "Drive rejected your file" was wrong twice over: Drive never saw it,
+      // and it is precisely the case that SHOULD be retried.
+      const bodyLost = res.data?.status === 'connected';
+
       // Only a recognisable envelope counts as an answer. A stalling script
       // eventually returns something that is not our JSON at all — an HTML
       // error page — and treating that as "Drive refused this" stopped the
       // retry on what was really a transport failure.
-      if (!res.data || typeof res.data.status !== 'string') {
-        transport = new Error('Apps Script returned an unrecognisable response');
+      if (bodyLost || !res.data || typeof res.data.status !== 'string') {
+        transport = new Error(
+          bodyLost
+            ? 'Apps Script dropped the request body (answered as if it were a GET)'
+            : 'Apps Script returned an unrecognisable response'
+        );
         if (attempt < UPLOAD_ATTEMPTS) {
           await new Promise((r) => setTimeout(r, 800 * attempt));
           continue;
