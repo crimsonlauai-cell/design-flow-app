@@ -73,15 +73,31 @@ export default function CleanupQueue() {
   const flagged = useMemo(() => {
     const rows = [];
     for (const project of mockProjects) {
-      const subsByPkg = projectPackages[project.id]?.submissions || {};
-      for (const packageId of Object.keys(subsByPkg)) {
-        for (const sub of subsByPkg[packageId]) {
+      const doc = projectPackages[project.id] || {};
+      const subsByPkg = doc.submissions || {};
+      const retiredByPkg = doc.retired || {};
+      // Deleted submissions are walked too. Their files are still in Drive, and
+      // this queue is the only thing that points at them — leaving them out
+      // would make deleting a submission a way to strand documents silently.
+      const packageIds = new Set([...Object.keys(subsByPkg), ...Object.keys(retiredByPkg)]);
+      for (const packageId of packageIds) {
+        const live = (subsByPkg[packageId] || []).map((sub) => ({ sub, retired: false }));
+        const dead = (retiredByPkg[packageId] || []).map((sub) => ({ sub, retired: true }));
+        for (const { sub, retired } of [...live, ...dead]) {
           const key = submissionKeyOf(project.id, packageId, sub.id);
           const state = submissions[key];
           if (!state) continue;
           for (const r of state.records || []) {
             if (r.flaggedForCleanup) {
-              rows.push({ record: r, projectId: project.id, packageId, submissionId: sub.id, pkgName: packageId, subName: sub.name });
+              rows.push({
+                record: r,
+                projectId: project.id,
+                packageId,
+                submissionId: sub.id,
+                pkgName: packageId,
+                subName: retired ? `${sub.name} (deleted)` : sub.name,
+                retired,
+              });
             }
           }
         }

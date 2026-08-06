@@ -32,7 +32,10 @@ export const submissionKeyOf = submissionKey;
 
 // ----- Package helpers ------------------------------------------------------
 
-const emptyPackagesDoc = () => ({ packages: [], submissions: {} });
+// `retired` keeps submissions that were deleted, so the Cleanup Queue can still
+// reach the files they left in Drive. Dropping them from `submissions` alone
+// would strand those files with nothing pointing at them.
+const emptyPackagesDoc = () => ({ packages: [], submissions: {}, retired: {} });
 
 // Standard scopes get a stable slug id; 'Others' gets a unique suffix so a
 // project can carry several differently-named custom packages.
@@ -46,7 +49,7 @@ function makePackageId(type, label) {
 function normalizePackagesDoc(data) {
   if (!data) return emptyPackagesDoc();
   if (Array.isArray(data.packages)) {
-    return { packages: data.packages, submissions: data.submissions || {} };
+    return { packages: data.packages, submissions: data.submissions || {}, retired: data.retired || {} };
   }
   const legacy = data.packages || {};
   return {
@@ -142,18 +145,36 @@ export const useStore = create((set, get) => ({
   // Persisted under the "<projectId>/packages" state key.
   projectPackages: {},
 
+  // Which projects have been read from the backend SUCCESSFULLY. A failed read
+  // falls back to an empty document, and writing that back would erase every
+  // package and submission in the project — which is exactly how a Foundation
+  // package and its submission were lost during testing on 2026-08-05.
+  packagesLoaded: {},
+
   async loadPackages(projectId) {
     let doc;
+    let ok = true;
     try {
       doc = normalizePackagesDoc(await getStorage().loadState(`${projectId}/packages`));
     } catch {
+      ok = false;
       doc = get().projectPackages[projectId] || emptyPackagesDoc();
     }
-    set((st) => ({ projectPackages: { ...st.projectPackages, [projectId]: doc } }));
+    set((st) => ({
+      projectPackages: { ...st.projectPackages, [projectId]: doc },
+      packagesLoaded: { ...st.packagesLoaded, [projectId]: ok || !!st.packagesLoaded[projectId] },
+    }));
     return doc;
   },
 
   async _persistPackages(projectId, doc) {
+    // Refuse to write a document we never managed to read. Without this, one
+    // failed load turns the next "Add Package" into a wipe of the project.
+    if (!get().packagesLoaded[projectId]) {
+      throw new Error(
+        'This project has not loaded yet — reload the page before adding or changing anything, so nothing already saved is overwritten.'
+      );
+    }
     set((st) => ({ projectPackages: { ...st.projectPackages, [projectId]: doc } }));
     try {
       await getStorage().saveState(`${projectId}/packages`, doc);
@@ -238,6 +259,55 @@ export const useStore = create((set, get) => ({
       },
     });
     return next;
+  },
+
+  /**
+   * Remove a submission that should not have been created.
+   *
+   * Two things happen first, and both matter:
+   *
+   *   1. Every record that carries a FILE is flagged for cleanup, so the
+   *      documents already in Drive stay reachable by an Admin. Deleting is not
+   *      licence to strand files — same principle as deleting a single record.
+   *   2. The submission is moved to `retired` rather than dropped, because the
+   *      Cleanup Queue walks the submission list to find flagged records. A
+   *      submission that simply vanished would take its flagged files out of
+   *      the queue with it, and nothing would ever point at them again.
+   *
+   * The record stream itself is left intact under its own key. It is the audit
+   * trail; an Admin purge is what removes it.
+   */
+  async deleteSubmission(projectId, packageId, submissionId) {
+    const key = submissionKey(projectId, packageId, submissionId);
+    const state = get().submissions[key];
+    if (state?.records?.length) {
+      const stamp = new Date().toISOString();
+      await get()._persist(key, {
+        ...state,
+        records: state.records.map((r) =>
+          r.fileUrl && !r.flaggedForCleanup
+            ? { ...r, flaggedForCleanup: true, flaggedBy: get().currentUser, flaggedAt: stamp }
+            : r
+        ),
+      });
+    }
+
+    const doc = get().projectPackages[projectId] || emptyPackagesDoc();
+    const list = doc.submissions[packageId] || [];
+    const gone = list.find((s) => s.id === submissionId);
+    if (!gone) return;
+
+    await get()._persistPackages(projectId, {
+      ...doc,
+      submissions: { ...doc.submissions, [packageId]: list.filter((s) => s.id !== submissionId) },
+      retired: {
+        ...(doc.retired || {}),
+        [packageId]: [
+          ...((doc.retired || {})[packageId] || []),
+          { ...gone, deletedAt: new Date().toISOString(), deletedBy: get().currentUser },
+        ],
+      },
+    });
   },
 
   async addSubmission(projectId, packageId, { name, majorAmendment = false, targets = {}, externalDesigner = '' }) {

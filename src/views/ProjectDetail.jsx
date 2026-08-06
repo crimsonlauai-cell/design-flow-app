@@ -465,6 +465,7 @@ export default function ProjectDetail() {
   const addPackage = useStore((s) => s.addPackage);
   const updatePackage = useStore((s) => s.updatePackage);
   const updateSubmission = useStore((s) => s.updateSubmission);
+  const deleteSubmission = useStore((s) => s.deleteSubmission);
   const deletePackage = useStore((s) => s.deletePackage);
   const addSubmission = useStore((s) => s.addSubmission);
   const loadProjectSubmissionStates = useStore((s) => s.loadProjectSubmissionStates);
@@ -475,6 +476,7 @@ export default function ProjectDetail() {
   const [subModal, setSubModal] = useState(null); // pkg
   const [confirmDelete, setConfirmDelete] = useState(null); // pkg
   const [subEdit, setSubEdit] = useState(null); // { pkg, submission }
+  const [subDelete, setSubDelete] = useState(null); // { pkg, submission, state }
 
   // Packages first, then every submission's state so each row can show where it
   // stands (in progress, or the outcome it finished on).
@@ -626,14 +628,24 @@ export default function ProjectDetail() {
                           {/* Outside the Link, not inside it: a button nested in an
                               anchor is invalid, and the row is one big link. */}
                           {allowManage && (
-                            <button
-                              onClick={() => setSubEdit({ pkg, submission: s })}
-                              title={`Edit ${s.name}`}
-                              aria-label={`Edit ${s.name}`}
-                              className="absolute right-2 top-2 z-10 rounded-lg p-1.5 text-slate-400 transition hover:bg-white hover:text-brand"
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                            </button>
+                            <div className="absolute right-2 top-2 z-10 flex items-center gap-0.5">
+                              <button
+                                onClick={() => setSubEdit({ pkg, submission: s })}
+                                title={`Edit ${s.name}`}
+                                aria-label={`Edit ${s.name}`}
+                                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-white hover:text-brand"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                onClick={() => setSubDelete({ pkg, submission: s, state })}
+                                title={`Delete ${s.name}`}
+                                aria-label={`Delete ${s.name}`}
+                                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-white hover:text-status-red"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
                           )}
                           <Link
                             to={`/project/${project.id}/package/${pkg.id}/submission/${s.id}`}
@@ -773,6 +785,52 @@ export default function ProjectDetail() {
             updateSubmission(projectId, subEdit.pkg.id, subEdit.submission.id, payload)
           }
         />
+      )}
+
+      {subDelete && (
+        <Modal
+          open
+          title="Delete Submission"
+          onClose={() => setSubDelete(null)}
+          footer={
+            <>
+              <Button variant="secondary" onClick={() => setSubDelete(null)}>
+                Cancel
+              </Button>
+              <Button
+                variant="danger"
+                onClick={async () => {
+                  await deleteSubmission(projectId, subDelete.pkg.id, subDelete.submission.id);
+                  setSubDelete(null);
+                }}
+              >
+                Delete Submission
+              </Button>
+            </>
+          }
+        >
+          <p className="text-sm text-slate-700">
+            Delete <strong>{subDelete.submission.name}</strong> from {subDelete.pkg.name}?
+          </p>
+          <p className="mt-1 text-xs text-slate-500">
+            確定刪除 {subDelete.pkg.name} 的「{subDelete.submission.name}」？
+          </p>
+          {(subDelete.state?.records || []).length > 0 && (
+            <div className="mt-3 flex gap-3 rounded-lg border border-red-200 bg-red-50/80 p-3">
+              <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-status-red" />
+              <div className="text-xs leading-relaxed text-red-800">
+                <p>
+                  This submission holds{' '}
+                  <strong>{(subDelete.state.records || []).length} record(s)</strong>. Uploaded files are NOT
+                  deleted from Drive — every one is sent to the Cleanup Queue so an Admin can deal with it.
+                </p>
+                <p className="mt-1">
+                  此 submission 尚有紀錄。Drive 上的檔案不會刪除，會全數移入 Cleanup Queue 由 Admin 處理。
+                </p>
+              </div>
+            </div>
+          )}
+        </Modal>
       )}
 
       {confirmDelete && (
