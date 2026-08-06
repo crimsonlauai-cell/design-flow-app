@@ -182,8 +182,21 @@ export class GoogleDriveProvider extends StorageProvider {
         params: { action: 'getState', key },
         timeout: CALL_TIMEOUT,
       });
-      if (res.data?.status === 'success' && res.data.stateData) return res.data.stateData;
-      return null;
+      if (res.data?.status === 'success') return res.data.stateData ?? null;
+      // The script knows this key and says there is nothing under it. That is
+      // an answer, and an empty project is the correct reading of it.
+      if (res.data?.status === 'not_found') return null;
+      // Anything else is NOT an answer. `connected` is doGet's ping, returned
+      // when Apps Script is confused about the request; an unrecognisable body
+      // is usually an HTML error page. Returning null for these was the bug
+      // that made a live project look empty — and worse, marked it as
+      // successfully loaded, so the next write could save that emptiness over
+      // real data.
+      throw new Error(
+        res.data?.status === 'connected'
+          ? 'Apps Script answered a state read with its ping response'
+          : 'Apps Script returned an unrecognisable response to a state read'
+      );
     }).finally(() => this._inflight.delete(key));
 
     this._inflight.set(key, p);

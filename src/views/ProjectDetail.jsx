@@ -461,6 +461,7 @@ export default function ProjectDetail() {
   const project = getProjectById(projectId);
 
   const role = useStore((s) => s.role);
+  const loadedOk = useStore((st) => !!st.packagesLoaded[projectId]);
   const loadPackages = useStore((s) => s.loadPackages);
   const addPackage = useStore((s) => s.addPackage);
   const updatePackage = useStore((s) => s.updatePackage);
@@ -566,7 +567,26 @@ export default function ProjectDetail() {
         )}
       </div>
 
-      {packages.length === 0 ? (
+      {/* A project that failed to load must never be mistaken for an empty one.
+          That mistake is what made a live project look blank, and it is one
+          click away from saving the blankness over real data. */}
+      {!loadedOk ? (
+        <div className="flex gap-3 rounded-xl border border-amber-200 bg-amber-50/80 p-4">
+          <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+          <div className="text-xs leading-relaxed text-amber-800">
+            <p className="font-semibold">
+              This project could not be loaded — what you see is NOT what is saved.
+            </p>
+            <p className="mt-1">
+              Reload the page. Adding or changing anything is blocked until it loads, so saved work
+              cannot be overwritten.
+            </p>
+            <p className="mt-1">
+              本專案未能載入，畫面所示並非已儲存的內容。請重新載入頁面；在成功載入前，新增及修改均已停用，以免覆蓋既有資料。
+            </p>
+          </div>
+        </div>
+      ) : packages.length === 0 ? (
         <EmptyState
           icon={Layers}
           title="No submission package selected for this project."
