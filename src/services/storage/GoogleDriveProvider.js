@@ -39,8 +39,32 @@ const CALL_TIMEOUT = 12000;
  * stalled Apps Script call does not recover.
  */
 const uploadTimeout = (base64) => 20000 + Math.ceil(base64.length / (1024 * 1024)) * 10000;
-const UPLOAD_ATTEMPTS = 3;
+
+/**
+ * Apps Script uploads do not fail one request at a time — they go out for
+ * MINUTES and then come back. Measured within one session: every size from
+ * 11 bytes to 13MB failing in a burst, then the identical 3-level real path
+ * succeeding in 3 seconds once the window passed.
+ *
+ * Three attempts over four seconds could not survive that, which is why a file
+ * had to be picked again and again. The retry now rides out roughly three
+ * minutes, backing off as it goes, and reports each wait so the user can see it
+ * is still working rather than frozen.
+ */
+const UPLOAD_ATTEMPTS = 7;
+const UPLOAD_BACKOFF = [2000, 5000, 10000, 20000, 40000, 60000];
 const ATTEMPTS = 3;
+
+/** Wait between upload attempts, counting down so the UI can show it. */
+async function waitBeforeRetry(attempt, onProgress) {
+  const ms = UPLOAD_BACKOFF[Math.min(attempt - 1, UPLOAD_BACKOFF.length - 1)];
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+    onProgress?.(0, attempt + 1, Math.ceil((until - Date.now()) / 1000));
+    // eslint-disable-next-line no-await-in-loop
+    await new Promise((r) => setTimeout(r, 500));
+  }
+}
 
 async function withRetry(label, fn) {
   let last;
@@ -104,7 +128,7 @@ export class GoogleDriveProvider extends StorageProvider {
       } catch (e) {
         transport = e;
         if (attempt < UPLOAD_ATTEMPTS) {
-          await new Promise((r) => setTimeout(r, 800 * attempt));
+          await waitBeforeRetry(attempt, onProgress);
           continue;
         }
         break;
@@ -131,7 +155,7 @@ export class GoogleDriveProvider extends StorageProvider {
             : 'Apps Script returned an unrecognisable response'
         );
         if (attempt < UPLOAD_ATTEMPTS) {
-          await new Promise((r) => setTimeout(r, 800 * attempt));
+          await waitBeforeRetry(attempt, onProgress);
           continue;
         }
         break;
@@ -143,8 +167,9 @@ export class GoogleDriveProvider extends StorageProvider {
       );
     }
     throw new Error(
-      `Could not reach Google Drive to upload "${fileName}" after ${UPLOAD_ATTEMPTS} attempts ` +
-        `(${transport?.message || 'no response'}). Nothing was saved — the file is still staged, so press Save again.`
+      `Google Drive did not accept "${fileName}" after ${UPLOAD_ATTEMPTS} attempts over about three ` +
+        `minutes (${transport?.message || 'no response'}). Apps Script goes out for minutes at a time; ` +
+        `nothing was saved and the file is still staged, so press Save again in a little while.`
     );
   }
 

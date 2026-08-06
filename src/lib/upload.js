@@ -88,7 +88,8 @@ export async function uploadDocument({ file, project, pkg, submission, stage, do
     fileName,
     mimeType: file.type || 'application/octet-stream',
     folderPath,
-    onProgress: (pct, attempt) => onProgress?.({ phase: 'uploading', pct, attempt }),
+    onProgress: (pct, attempt, waitSecs) =>
+      onProgress?.({ phase: waitSecs ? 'waiting' : 'uploading', pct, attempt, waitSecs }),
   });
   return { fileName, fileUrl, originalName: file.name };
 }

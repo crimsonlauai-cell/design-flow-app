@@ -15,6 +15,7 @@ import { Loader2 } from 'lucide-react';
 const LABEL = {
   reading: ['Preparing', '準備中'],
   uploading: ['Uploading', '上傳中'],
+  waiting: ['Drive is not answering — waiting to retry', 'Drive 未有回應，等候重試'],
 };
 
 export default function UploadProgress({ progress, className }) {
@@ -24,22 +25,30 @@ export default function UploadProgress({ progress, className }) {
 
   return (
     <div className={className}>
-      <div className="mb-1 flex items-center gap-2 text-xs text-slate-600">
+      <div className="mb-1 flex flex-wrap items-center gap-x-2 text-xs text-slate-600">
         <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-brand" />
         <span className="font-medium">
           {en} · {zh}
         </span>
         {attempt > 1 && (
           <span className="text-amber-700">
-            retry {attempt} · 第 {attempt} 次嘗試
+            attempt {attempt} · 第 {attempt} 次
           </span>
         )}
-        <span className="ml-auto tabular-nums font-semibold text-slate-700">{pct}%</span>
+        {progress.waitSecs ? (
+          <span className="ml-auto tabular-nums font-semibold text-amber-700">
+            {progress.waitSecs}s
+          </span>
+        ) : (
+          <span className="ml-auto tabular-nums font-semibold text-slate-700">{pct}%</span>
+        )}
       </div>
       <div className="h-1.5 overflow-hidden rounded-full bg-slate-200">
         <div
-          className="h-full rounded-full bg-brand transition-[width] duration-200"
-          style={{ width: `${pct}%` }}
+          className={`h-full rounded-full transition-[width] duration-200 ${
+            phase === 'waiting' ? 'bg-amber-400' : 'bg-brand'
+          }`}
+          style={{ width: `${phase === 'waiting' ? 100 : pct}%` }}
         />
       </div>
     </div>
