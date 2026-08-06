@@ -624,32 +624,15 @@ export default function ProjectDetail() {
                       const late = !st.done && left !== null && left < 0;
                       const soon = !st.done && left !== null && left >= 0 && left <= 7;
                       return (
-                        <li key={s.id} className="relative">
-                          {/* Outside the Link, not inside it: a button nested in an
-                              anchor is invalid, and the row is one big link. */}
-                          {allowManage && (
-                            <div className="absolute right-2 top-2 z-10 flex items-center gap-0.5">
-                              <button
-                                onClick={() => setSubEdit({ pkg, submission: s })}
-                                title={`Edit ${s.name}`}
-                                aria-label={`Edit ${s.name}`}
-                                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-white hover:text-brand"
-                              >
-                                <Pencil className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                onClick={() => setSubDelete({ pkg, submission: s, state })}
-                                title={`Delete ${s.name}`}
-                                aria-label={`Delete ${s.name}`}
-                                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-white hover:text-status-red"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          )}
+                        <li key={s.id} className="flex items-stretch">
+                          {/* The actions are SIBLINGS of the link, not children: a
+                              button inside an anchor is invalid markup. They were
+                              first tucked into the corner as bare icons and were
+                              simply not found — so they now carry their labels and
+                              sit where the package row puts the same two. */}
                           <Link
                             to={`/project/${project.id}/package/${pkg.id}/submission/${s.id}`}
-                            className="group flex flex-wrap items-center gap-4 px-6 py-4 transition hover:bg-white/50"
+                            className="group flex min-w-0 flex-1 flex-wrap items-center gap-4 px-6 py-4 transition hover:bg-white/50"
                           >
                             <span className="w-6 shrink-0 text-xs font-bold tabular-nums text-slate-500">
                               {String(i + 1).padStart(2, '0')}
@@ -736,6 +719,28 @@ export default function ProjectDetail() {
                               <ChevronRight className="h-5 w-5 text-slate-500 transition group-hover:translate-x-0.5 group-hover:text-brand" />
                             </div>
                           </Link>
+                          {allowManage && (
+                            <div className="flex shrink-0 items-center gap-1 pr-4">
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                icon={Pencil}
+                                aria-label={`Edit ${s.name}`}
+                                onClick={() => setSubEdit({ pkg, submission: s })}
+                              >
+                                Edit
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                icon={Trash2}
+                                aria-label={`Delete ${s.name}`}
+                                onClick={() => setSubDelete({ pkg, submission: s, state })}
+                              >
+                                Delete
+                              </Button>
+                            </div>
+                          )}
                         </li>
                       );
                     })}
