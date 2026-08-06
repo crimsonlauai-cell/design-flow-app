@@ -32,6 +32,7 @@ import { computeStatutoryDeadline } from '../lib/sla';
 import { todayISO } from '../lib/dates';
 import { Badge, Button, EmptyState, GlassCard, Input, Select, TextArea } from './ui';
 import RecordActions from './RecordActions';
+import UploadProgress from './UploadProgress';
 import VersionedUpload from './VersionedUpload';
 import ApprovalRegisterModal from './ApprovalRegisterModal';
 import { RECORDED_OUTCOMES } from '../models/approvalRegister';
@@ -76,6 +77,7 @@ function OutcomeUpload({ project, pkg, submission, docType, label, icon: Icon, r
   const [error, setError] = useState('');
   const [stagedFile, setStagedFile] = useState(null); // picked, not yet uploaded
   const [keyDate, setKeyDate] = useState(todayISO()); // key date for the staged upload
+  const [progress, setProgress] = useState(null);
   const [editing, setEditing] = useState(null); // { id, note, keyDate }
 
   const docs = records.filter(
@@ -96,6 +98,7 @@ function OutcomeUpload({ project, pkg, submission, docType, label, icon: Icon, r
         stage: 3,
         docType,
         version: `n${docs.length + 1}`,
+        onProgress: setProgress,
       });
       await appendRecord(
         project.id,
@@ -111,6 +114,7 @@ function OutcomeUpload({ project, pkg, submission, docType, label, icon: Icon, r
       setError(err.message || 'Save failed — nothing was stored.');
     } finally {
       setBusy(false);
+      setProgress(null);
     }
   };
 
@@ -175,6 +179,7 @@ function OutcomeUpload({ project, pkg, submission, docType, label, icon: Icon, r
             disabled={busy}
             onChange={(e) => setKeyDate(e.target.value)}
           />
+          <UploadProgress progress={progress} className="mt-3" />
           <Button
             className="mt-3 w-full"
             icon={busy ? Loader2 : Save}

@@ -9,10 +9,11 @@ import { StorageProvider } from './StorageProvider';
 // ---------------------------------------------------------------------------
 
 // POST as text/plain so the browser skips the OPTIONS preflight GAS can't answer.
-function postGAS(url, data, timeout) {
+function postGAS(url, data, timeout, onUploadProgress) {
   return axios.post(url, JSON.stringify(data), {
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     ...(timeout ? { timeout } : {}),
+    ...(onUploadProgress ? { onUploadProgress } : {}),
   });
 }
 
@@ -81,7 +82,7 @@ export class GoogleDriveProvider extends StorageProvider {
    * usable response. If Apps Script answered and SAID it failed, that is an
    * answer, and repeating it would just create a second copy of the file.
    */
-  async uploadDocument({ base64, fileName, mimeType, folderPath = [] }) {
+  async uploadDocument({ base64, fileName, mimeType, folderPath = [], onProgress }) {
     const payload = {
       type: 'upload',
       rootFolderId: this.rootFolderId,
@@ -95,7 +96,11 @@ export class GoogleDriveProvider extends StorageProvider {
     for (let attempt = 1; attempt <= UPLOAD_ATTEMPTS; attempt += 1) {
       let res;
       try {
-        res = await postGAS(this.apiUrl, payload, uploadTimeout(base64));
+        res = await postGAS(this.apiUrl, payload, uploadTimeout(base64), (e) => {
+          // Real bytes on the wire, not a guess. Each retry restarts at 0,
+          // which is honest — the previous attempt sent nothing usable.
+          if (e.total) onProgress?.(Math.min(99, Math.round((e.loaded / e.total) * 100)), attempt);
+        });
       } catch (e) {
         transport = e;
         if (attempt < UPLOAD_ATTEMPTS) {

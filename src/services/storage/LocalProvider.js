@@ -33,7 +33,8 @@ export class LocalProvider extends StorageProvider {
     return false;
   }
 
-  async uploadDocument({ base64, fileName, mimeType, folderPath = [] }) {
+  async uploadDocument({ base64, fileName, mimeType, folderPath = [], onProgress }) {
+    onProgress?.(100, 1); // local writes are instant; report done so callers behave alike
     const db = await openDB();
     const id = `local://${folderPath.join('/')}/${Date.now()}_${fileName}`;
     await new Promise((resolve, reject) => {

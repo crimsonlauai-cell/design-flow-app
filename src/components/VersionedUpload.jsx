@@ -8,6 +8,7 @@ import { Badge, Button, GlassCard, Input, TextArea } from './ui';
 import RecordActions from './RecordActions';
 import { todayISO } from '../lib/dates';
 import HelpTip from './HelpTip';
+import UploadProgress from './UploadProgress';
 
 // ---------------------------------------------------------------------------
 // Dual-window uploader. Report and Drawings are ALWAYS two separate windows
@@ -290,6 +291,7 @@ export default function VersionedUpload({
   // not send the user back to pick the same date again. A set of drawings
   // issued on one day is uploaded as several files.
   const [lastKeyDate, setLastKeyDate] = useState({});
+  const [progress, setProgress] = useState(null);
 
   const stageFile = (docType, patch) =>
     setStaged((s) => ({
@@ -326,6 +328,9 @@ export default function VersionedUpload({
           docType: slot.docType,
           version: slot.nextVersion,
           block,
+          // Report and Drawings go one after the other, so the bar has to say
+          // WHICH one is moving — otherwise the second looks like a restart.
+          onProgress: (p) => setProgress({ ...p, label: slot.label }),
         });
         const record = createVersionRecord({
           author: currentUser,
@@ -353,6 +358,7 @@ export default function VersionedUpload({
       setError(err.message || 'Save failed — nothing was stored.');
     } finally {
       setSaving(false);
+      setProgress(null);
     }
   };
 
@@ -378,6 +384,14 @@ export default function VersionedUpload({
 
       {allowed && (
         <div className="mt-5 flex flex-wrap items-center justify-end gap-3 border-t border-white/60 pt-4">
+          {progress && (
+            <div className="mr-auto min-w-[16rem] flex-1">
+              {progress.label && (
+                <p className="mb-0.5 text-[11px] font-semibold text-slate-500">{progress.label}</p>
+              )}
+              <UploadProgress progress={progress} />
+            </div>
+          )}
           {error && <p className="mr-auto text-xs text-status-red">{error}</p>}
           {!error && savedTick && (
             <p className="mr-auto inline-flex items-center gap-1 text-xs font-semibold text-status-green">

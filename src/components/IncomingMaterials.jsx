@@ -9,6 +9,7 @@ import RecordActions from './RecordActions';
 import ChannelPicker, { CHANNELS, CHANNEL_OTHERS, isPresetChannel, resolveChannel } from './ChannelPicker';
 import { companyNameFor } from '../lib/companyLookup';
 import { todayISO } from '../lib/dates';
+import UploadProgress from './UploadProgress';
 
 // ---------------------------------------------------------------------------
 // Incoming design materials (Stage 1 entry point). Not a Submission, so the
@@ -38,6 +39,7 @@ export default function IncomingMaterials({ project, pkg, submission, stage, rec
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [savedTick, setSavedTick] = useState(false);
+  const [progress, setProgress] = useState(null);
   const [editing, setEditing] = useState(null); // { id, provider, channel, otherChannel, receivedDate, remark }
 
   const items = records.filter((r) => r.type === RECORD_TYPES.INCOMING);
@@ -58,6 +60,7 @@ export default function IncomingMaterials({ project, pkg, submission, stage, rec
         stage,
         docType: 'INC',
         version: 'IN',
+        onProgress: setProgress,
       });
       await appendRecord(
         project.id,
@@ -81,12 +84,14 @@ export default function IncomingMaterials({ project, pkg, submission, stage, rec
       // inconsistent.)
       setRemark('');
       setStagedFile(null);
+      setProgress(null);
       setSavedTick(true);
       setTimeout(() => setSavedTick(false), 2500);
     } catch (err) {
       setError(err.message || 'Save failed — nothing was stored.');
     } finally {
       setBusy(false);
+      setProgress(null);
     }
   };
 
@@ -198,12 +203,17 @@ export default function IncomingMaterials({ project, pkg, submission, stage, rec
                 <Check className="h-4 w-4" /> Saved
               </p>
             )}
-            {!error && !savedTick && (
-              <p className="mr-auto text-xs text-slate-500">
-                {stagedFile
-                  ? 'Staged, not yet saved.'
-                  : 'Choose a file to stage it — nothing is uploaded until you save.'}
-              </p>
+            {progress ? (
+              <UploadProgress progress={progress} className="mr-auto min-w-[14rem] flex-1" />
+            ) : (
+              !error &&
+              !savedTick && (
+                <p className="mr-auto text-xs text-slate-500">
+                  {stagedFile
+                    ? 'Staged, not yet saved.'
+                    : 'Choose a file to stage it — nothing is uploaded until you save.'}
+                </p>
+              )
             )}
             <Button
               icon={busy ? Loader2 : Save}
