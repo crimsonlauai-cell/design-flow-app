@@ -30,7 +30,22 @@ function postGAS(url, data, timeout, onUploadProgress) {
 // ~11-second success, and a 40% failure rate into none.
 // ---------------------------------------------------------------------------
 
-/** Successful calls land in 2-3s; 12s means something has gone wrong. */
+/**
+ * Successful calls usually land in 2-3s. After 12s a call has probably hung, so
+ * a fresh one is started alongside it — but the original is NOT abandoned, and
+ * has until READ_DEADLINE to come good. A healthy read has been measured at
+ * 39s during a slow spell.
+ */
+const HEDGE_EVERY = 12000;
+/**
+ * Five, not three. Measured within one second on the live script: one read
+ * returned 200 in 11.2s while another 404'd after 42.4s. Failures hit
+ * individual requests rather than the endpoint, and a late one can still fail
+ * at 42s — so three attempts spread over 24s left too much of the window
+ * uncovered.
+ */
+const HEDGE_TRIES = 5;
+const READ_DEADLINE = 60000;
 const CALL_TIMEOUT = 12000;
 /**
  * Upload timeout, scaled to the payload. Measured against the live script:
@@ -65,6 +80,47 @@ async function waitBeforeRetry(attempt, onProgress) {
     // eslint-disable-next-line no-await-in-loop
     await new Promise((r) => setTimeout(r, 500));
   }
+}
+
+/**
+ * Run `fn` again every HEDGE_EVERY ms without cancelling the earlier calls, and
+ * settle on the first one that answers. Reads are idempotent, so an extra
+ * in-flight GET costs nothing but a request.
+ */
+async function hedge(fn, label, tries = HEDGE_TRIES) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let live = 0;
+    let started = 0;
+    let last;
+    let timer;
+
+    const finish = (fnc, v) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      fnc(v);
+    };
+
+    const start = () => {
+      started += 1;
+      live += 1;
+      fn()
+        .then((v) => finish(resolve, v))
+        .catch((e) => {
+          last = e;
+          live -= 1;
+          // Everything launched has now failed and there is nothing left to
+          // launch: this is a real failure, not just slowness.
+          if (started >= tries && live === 0) {
+            finish(reject, new Error(`${label} failed after ${started} attempts: ${last?.message || last}`));
+          }
+        });
+      if (started < tries) timer = setTimeout(start, HEDGE_EVERY);
+    };
+
+    start();
+  });
 }
 
 async function withRetry(label, fn) {
@@ -263,10 +319,19 @@ export class GoogleDriveProvider extends StorageProvider {
     const pending = this._inflight.get(key);
     if (pending) return pending;
 
-    const p = withRetry(`loadState ${key}`, async () => {
+    // HEDGED, not retried. Both failure modes are real and they want opposite
+    // things: a hung request never answers, so waiting on it is wasted time —
+    // but a merely SLOW script does answer, and 39s has been measured on a read
+    // that was perfectly healthy. Abandoning it at 12s reported a live project
+    // as unloadable.
+    //
+    // So a fresh attempt starts every 12s while the earlier ones stay running,
+    // and the first real answer wins. Fast recovery from a hang, and patience
+    // with a slow script, without having to guess which one is happening.
+    const attempt = async () => {
       const res = await axios.get(this.apiUrl, {
         params: { action: 'getState', key },
-        timeout: CALL_TIMEOUT,
+        timeout: READ_DEADLINE,
       });
       if (res.data?.status === 'success') return res.data.stateData ?? null;
       // The script knows this key and says there is nothing under it. That is
@@ -283,7 +348,9 @@ export class GoogleDriveProvider extends StorageProvider {
           ? 'Apps Script answered a state read with its ping response'
           : 'Apps Script returned an unrecognisable response to a state read'
       );
-    }).finally(() => this._inflight.delete(key));
+    };
+
+    const p = hedge(attempt, `loadState ${key}`).finally(() => this._inflight.delete(key));
 
     this._inflight.set(key, p);
     return p;

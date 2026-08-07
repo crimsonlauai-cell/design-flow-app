@@ -28,7 +28,19 @@ const FINAL_TONE = { Approved: 'green', Disapproval: 'red', Withdraw: 'amber' };
  * @returns {{ label:string, tone:string, done:boolean, approved:boolean,
  *             outcome:string|null, date?:string, stage?:number }}
  */
-export function submissionStatus(state) {
+export function submissionStatus(state, unreadable = false) {
+  // "We could not read this" is an answer of its own. Falling through to the
+  // Stage 1 default would claim the submission never progressed.
+  if (unreadable) {
+    return {
+      label: 'Not loaded',
+      tone: 'amber',
+      done: false,
+      approved: false,
+      outcome: null,
+      unreadable: true,
+    };
+  }
   if (!state || !state.records) {
     return { label: 'Not started', tone: 'slate', done: false, approved: false, outcome: null };
   }

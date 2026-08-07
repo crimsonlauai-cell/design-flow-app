@@ -342,6 +342,9 @@ export const useStore = create((set, get) => ({
   // Keyed by "projectId/packageId/submissionId".
   submissions: {},
   loadingSubmission: false,
+  // Keys whose record stream could not be read. NOT the same as an empty
+  // submission, and the board must not draw them as one.
+  unreadableSubmissions: {},
 
   async loadSubmission(projectId, packageId, submissionId) {
     const key = submissionKey(projectId, packageId, submissionId);
@@ -379,9 +382,15 @@ export const useStore = create((set, get) => ({
         const key = submissionKey(projectId, packageId, submissionId);
         try {
           const remote = await getStorage().loadState(key);
-          set((st) => ({ submissions: { ...st.submissions, [key]: remote || emptySubmissionState() } }));
+          set((st) => ({
+            submissions: { ...st.submissions, [key]: remote || emptySubmissionState() },
+            unreadableSubmissions: { ...st.unreadableSubmissions, [key]: false },
+          }));
         } catch {
-          // Leave whatever is already cached; the board just shows it as not started.
+          // A failed read is NOT an empty submission. Saying "Stage 1 in
+          // progress" here once made a submission that was well into Stage 2
+          // look like it had been wiped — the data was safe the whole time.
+          set((st) => ({ unreadableSubmissions: { ...st.unreadableSubmissions, [key]: true } }));
         }
       })
     );

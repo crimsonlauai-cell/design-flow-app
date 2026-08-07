@@ -470,6 +470,7 @@ export default function ProjectDetail() {
   const deletePackage = useStore((s) => s.deletePackage);
   const addSubmission = useStore((s) => s.addSubmission);
   const loadProjectSubmissionStates = useStore((s) => s.loadProjectSubmissionStates);
+  const unreadableSubmissions = useStore((s) => s.unreadableSubmissions);
   const doc = useStore((s) => s.projectPackages[projectId]);
   const submissionStates = useStore((s) => s.submissions);
 
@@ -638,8 +639,9 @@ export default function ProjectDetail() {
                 ) : (
                   <ul className="divide-y divide-white/60">
                     {subs.map((s, i) => {
-                      const state = submissionStates[submissionKeyOf(project.id, pkg.id, s.id)];
-                      const st = submissionStatus(state);
+                      const subKey = submissionKeyOf(project.id, pkg.id, s.id);
+                      const state = submissionStates[subKey];
+                      const st = submissionStatus(state, unreadableSubmissions[subKey]);
                       const left = state?.deadline ? daysRemaining(state.deadline) : null;
                       const late = !st.done && left !== null && left < 0;
                       const soon = !st.done && left !== null && left >= 0 && left <= 7;
