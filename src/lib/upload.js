@@ -1,4 +1,5 @@
 import { getStorage, downloadBase64 } from '../services/storage';
+import { isDirectUploadConfigured } from '../services/storage/driveDirect';
 import { buildFileName, buildFolderPath } from './naming';
 
 // ---------------------------------------------------------------------------
@@ -70,9 +71,13 @@ export function readFileAsBase64(file, onProgress) {
  * @returns {Promise<{fileName:string, fileUrl:string, originalName:string}>}
  */
 export async function uploadDocument({ file, project, pkg, submission, stage, docType, version, block, onProgress }) {
-  const size = checkUploadSize(file);
-  if (size?.level === 'refuse') throw new Error(size.en);
-  const base64 = await readFileAsBase64(file, (pct) => onProgress?.({ phase: 'reading', pct }));
+  // The size gate describes the Apps Script pipe, not Drive. Once the browser
+  // uploads straight to Drive in chunks there is no whole-file-in-memory step
+  // and no single giant request, so the limit simply does not apply.
+  if (!isDirectUploadConfigured()) {
+    const size = checkUploadSize(file);
+    if (size?.level === 'refuse') throw new Error(size.en);
+  }
   const fileName = buildFileName({
     project,
     pkg,
@@ -83,13 +88,16 @@ export async function uploadDocument({ file, project, pkg, submission, stage, do
     originalName: file.name,
   });
   const folderPath = buildFolderPath({ project, pkg, submission, stage, docType, block });
+  // The FILE goes to the provider, not its base64. Only the Apps Script path
+  // needs the whole thing encoded in memory, and it is the one that has to pay
+  // for that — the direct route streams the file in chunks.
   const { fileUrl } = await getStorage().uploadDocument({
-    base64,
+    file,
     fileName,
     mimeType: file.type || 'application/octet-stream',
     folderPath,
-    onProgress: (pct, attempt, waitSecs) =>
-      onProgress?.({ phase: waitSecs ? 'waiting' : 'uploading', pct, attempt, waitSecs }),
+    onProgress: (pct, attempt, waitSecs, phase) =>
+      onProgress?.({ phase: phase || (waitSecs ? 'waiting' : 'uploading'), pct, attempt, waitSecs }),
   });
   return { fileName, fileUrl, originalName: file.name };
 }

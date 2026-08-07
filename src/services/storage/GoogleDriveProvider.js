@@ -1,5 +1,10 @@
 import axios from 'axios';
 import { StorageProvider } from './StorageProvider';
+import {
+  isDirectUploadConfigured,
+  resolveFolderPath,
+  resumableUpload,
+} from './driveDirect';
 
 // ---------------------------------------------------------------------------
 // GoogleDriveProvider — dev backend via a Google Apps Script Web App.
@@ -80,6 +85,15 @@ async function withRetry(label, fn) {
   throw new Error(`${label} failed after ${ATTEMPTS} attempts: ${last?.message || last}`);
 }
 
+function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = (e) => resolve(String(e.target.result).split(',')[1]);
+    r.onerror = () => reject(r.error || new Error('File read failed'));
+    r.readAsDataURL(file);
+  });
+}
+
 export class GoogleDriveProvider extends StorageProvider {
   constructor({ apiUrl, rootFolderId }) {
     super();
@@ -106,7 +120,23 @@ export class GoogleDriveProvider extends StorageProvider {
    * usable response. If Apps Script answered and SAID it failed, that is an
    * answer, and repeating it would just create a second copy of the file.
    */
-  async uploadDocument({ base64, fileName, mimeType, folderPath = [], onProgress }) {
+  async uploadDocument({ file, base64, fileName, mimeType, folderPath = [], onProgress }) {
+    // Preferred route: the browser talks to Drive itself, in chunks. No
+    // base64, no whole file in memory, no single giant request for Apps Script
+    // to drop — which is the whole reason large uploads never worked.
+    if (isDirectUploadConfigured() && file) {
+      const parentId = await resolveFolderPath(this.rootFolderId, folderPath);
+      return resumableUpload({
+        file,
+        name: fileName,
+        parentId,
+        onProgress: (pct) => onProgress?.(pct, 1, 0, 'uploading'),
+      });
+    }
+
+    // Fallback: the original Apps Script pipe, kept for deployments with no
+    // OAuth client configured. It still has to encode the file in full.
+    if (!base64) base64 = await fileToBase64(file);
     const payload = {
       type: 'upload',
       rootFolderId: this.rootFolderId,

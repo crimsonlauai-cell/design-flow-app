@@ -24,6 +24,15 @@ function openDB() {
   });
 }
 
+function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = (e) => resolve(String(e.target.result).split(',')[1]);
+    r.onerror = () => reject(r.error || new Error('File read failed'));
+    r.readAsDataURL(file);
+  });
+}
+
 export class LocalProvider extends StorageProvider {
   get name() {
     return 'Local';
@@ -33,7 +42,10 @@ export class LocalProvider extends StorageProvider {
     return false;
   }
 
-  async uploadDocument({ base64, fileName, mimeType, folderPath = [], onProgress }) {
+  async uploadDocument({ file, base64, fileName, mimeType, folderPath = [], onProgress }) {
+    // The provider now receives the File and encodes it itself; `base64` stays
+    // accepted so nothing that still passes it breaks.
+    if (!base64 && file) base64 = await fileToBase64(file);
     onProgress?.(100, 1); // local writes are instant; report done so callers behave alike
     const db = await openDB();
     const id = `local://${folderPath.join('/')}/${Date.now()}_${fileName}`;
