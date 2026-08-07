@@ -3,6 +3,9 @@
 //
 // Matches the StorageProvider contract:
 //   POST { type:'upload', rootFolderId, folderPath[], fileName, mimeType, fileBase64 }
+//        — legacy pipe; cannot carry large files, see resolveFolder below
+//   POST { action:'resolveFolder', rootFolderId, folderPath[] } -> { folderId }
+//   POST { action:'shareFile', fileId } -> { fileUrl }
 //   POST { action:'saveState', key, stateData }
 //   GET  ?action=getState&key=...
 //   GET  ?action=getFile&fileId=...
@@ -67,6 +70,32 @@ function doPost(e) {
         /* ignore sharing errors */
       }
       return json({ status: 'success', fileUrl: file.getUrl(), fileId: file.getId() });
+    }
+
+    // Resolve (creating as needed) a folder path and hand back its id, so the
+    // BROWSER can upload the file body straight to Drive.
+    //
+    // This has to happen here, not in the browser: the web client holds the
+    // `drive.file` scope, which can only see files IT created, so it cannot
+    // find the folders this script made and would build duplicates of the whole
+    // tree on every upload. Resolving a path is small and quick — it is
+    // carrying the file body that this script cannot do.
+    if (data.action === 'resolveFolder') {
+      const target = resolveFolder(data.rootFolderId, data.folderPath);
+      return json({ status: 'success', folderId: target.getId() });
+    }
+
+    // Make an already-uploaded file link-viewable and hand it to the folder
+    // owner, so a colleague's upload is readable by everyone like the ones
+    // this script used to create itself.
+    if (data.action === 'shareFile') {
+      const file = DriveApp.getFileById(data.fileId);
+      try {
+        file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+      } catch (shareErr) {
+        /* ignore sharing errors */
+      }
+      return json({ status: 'success', fileUrl: file.getUrl() });
     }
 
     if (data.action === 'saveState') {

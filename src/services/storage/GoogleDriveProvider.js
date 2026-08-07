@@ -1,10 +1,6 @@
 import axios from 'axios';
 import { StorageProvider } from './StorageProvider';
-import {
-  isDirectUploadConfigured,
-  resolveFolderPath,
-  resumableUpload,
-} from './driveDirect';
+import { isDirectUploadConfigured, resumableUpload } from './driveDirect';
 
 // ---------------------------------------------------------------------------
 // GoogleDriveProvider — dev backend via a Google Apps Script Web App.
@@ -125,13 +121,39 @@ export class GoogleDriveProvider extends StorageProvider {
     // base64, no whole file in memory, no single giant request for Apps Script
     // to drop — which is the whole reason large uploads never worked.
     if (isDirectUploadConfigured() && file) {
-      const parentId = await resolveFolderPath(this.rootFolderId, folderPath);
-      return resumableUpload({
+      // Apps Script resolves the folder, not the browser. The browser's
+      // `drive.file` scope only sees files it created itself, so it cannot find
+      // the existing project tree and would duplicate it on every upload. This
+      // call is small metadata work — it is the file BODY that Apps Script
+      // cannot carry.
+      const { folderId } = await withRetry('resolveFolder', async () => {
+        const res = await postGAS(this.apiUrl, {
+          action: 'resolveFolder',
+          rootFolderId: this.rootFolderId,
+          folderPath,
+        });
+        if (res.data?.status === 'success') return res.data;
+        throw new Error(res.data?.message || 'Could not resolve the Drive folder.');
+      });
+      if (!folderId) throw new Error('Could not resolve the Drive folder for this upload.');
+
+      const { fileId } = await resumableUpload({
         file,
         name: fileName,
-        parentId,
+        parentId: folderId,
         onProgress: (pct) => onProgress?.(pct, 1, 0, 'uploading'),
       });
+
+      // The file now belongs to whoever uploaded it. Ask the script to make it
+      // link-viewable so everyone else can open it, exactly as before. A
+      // failure here is not worth losing the upload over.
+      try {
+        const shared = (await postGAS(this.apiUrl, { action: 'shareFile', fileId }))?.data;
+        if (shared?.fileUrl) return { fileId, fileUrl: shared.fileUrl };
+      } catch {
+        /* the file is uploaded; sharing can be fixed in Drive */
+      }
+      return { fileId, fileUrl: `https://drive.google.com/file/d/${fileId}/view` };
     }
 
     // Fallback: the original Apps Script pipe, kept for deployments with no
