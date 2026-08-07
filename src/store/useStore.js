@@ -397,11 +397,20 @@ export const useStore = create((set, get) => ({
   },
 
   async _persist(key, next) {
+    // Show it immediately — the user should not watch a spinner for a change
+    // that is already decided.
     set((st) => ({ submissions: { ...st.submissions, [key]: next } }));
     try {
       await getStorage().saveState(key, next);
     } catch (e) {
-      console.error('Persist failed (kept in memory):', e);
+      // But do NOT pretend it was saved. Swallowing this is how a comment with
+      // an attachment could be written, look accepted, and be gone on reload:
+      // the only trace was one console line nobody was watching. Every caller
+      // gets the failure and has to say so.
+      console.error('Persist failed:', e);
+      throw new Error(
+        `Could not save to Google — nothing was stored. Try again. · 未能儲存至 Google，內容並未寫入，請再試一次。(${e?.message || e})`
+      );
     }
   },
 

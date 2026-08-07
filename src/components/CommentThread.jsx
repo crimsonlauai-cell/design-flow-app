@@ -164,10 +164,12 @@ function ReplyForm({ project, pkg, submission, stage, comment, versionOptions, o
   const [linkedVersion, setLinkedVersion] = useState('');
   const [files, setFiles] = useState([]); // staged, uploaded only on Save
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
 
   const save = async () => {
     if (!content.trim()) return;
     setBusy(true);
+    setError('');
     try {
       const attachments = [];
       for (const file of files) {
@@ -200,6 +202,10 @@ function ReplyForm({ project, pkg, submission, stage, comment, versionOptions, o
       setContent('');
       setFiles([]);
       onDone?.();
+    } catch (e) {
+      // Keep everything the user typed and staged. Clearing the form on a
+      // failed save would throw their work away twice over.
+      setError(e?.message || 'Could not save. · 未能儲存。');
     } finally {
       setBusy(false);
     }
@@ -238,6 +244,11 @@ function ReplyForm({ project, pkg, submission, stage, comment, versionOptions, o
         disabled={busy}
         onRemove={(i) => setFiles((a) => a.filter((_, idx) => idx !== i))}
       />
+      {error && (
+        <p className="mt-2 rounded-lg bg-rose-50 px-3 py-2 text-xs leading-relaxed text-rose-700">
+          {error}
+        </p>
+      )}
     </div>
   );
 }
@@ -256,6 +267,7 @@ function CommentForm({ project, pkg, submission, stage, sources, versionOptions,
   const [linkedVersion, setLinkedVersion] = useState('');
   const [files, setFiles] = useState([]); // staged, uploaded only on Save
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
 
   // "Others" lets the user name a source (or channel) we don't have a fixed option for.
   const isOther = source === OTHERS;
@@ -266,6 +278,7 @@ function CommentForm({ project, pkg, submission, stage, sources, versionOptions,
   const save = async () => {
     if (!content.trim() || !effectiveSource) return;
     setBusy(true);
+    setError('');
     try {
       const attachments = [];
       for (const file of files) {
@@ -308,6 +321,10 @@ function CommentForm({ project, pkg, submission, stage, sources, versionOptions,
       setOtherChannel('');
       setFiles([]);
       onDone?.();
+    } catch (e) {
+      // Keep everything the user typed and staged. Clearing the form on a
+      // failed save would throw their work away twice over.
+      setError(e?.message || 'Could not save. · 未能儲存。');
     } finally {
       setBusy(false);
     }
@@ -366,6 +383,11 @@ function CommentForm({ project, pkg, submission, stage, sources, versionOptions,
         disabled={busy}
         onRemove={(i) => setFiles((a) => a.filter((_, idx) => idx !== i))}
       />
+      {error && (
+        <p className="mt-2 rounded-lg bg-rose-50 px-3 py-2 text-xs leading-relaxed text-rose-700">
+          {error}
+        </p>
+      )}
       <p className="mt-2 text-xs text-slate-500">
         Nothing is uploaded or stored until you save. The comment is timestamped when saved.
       </p>

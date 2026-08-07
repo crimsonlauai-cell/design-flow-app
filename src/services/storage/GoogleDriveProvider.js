@@ -306,11 +306,19 @@ export class GoogleDriveProvider extends StorageProvider {
   }
 
   async saveState(key, stateData) {
-    return withRetry(`saveState ${key}`, async () => {
-      const res = await postGAS(this.apiUrl, { action: 'saveState', key, stateData });
-      if (res.data?.status === 'success') return res.data;
-      throw new Error(res.data?.message || 'saveState failed');
-    });
+    // Hedged like reads. Writes are usually the wrong thing to duplicate, but
+    // this one is not an increment or an append — it overwrites the whole
+    // document under `key` with the same payload, so a second copy landing
+    // changes nothing. Given that a request can 404 after 42 seconds, refusing
+    // to hedge here just means losing the user's work instead.
+    return hedge(
+      async () => {
+        const res = await postGAS(this.apiUrl, { action: 'saveState', key, stateData });
+        if (res.data?.status === 'success') return res.data;
+        throw new Error(res.data?.message || 'saveState failed');
+      },
+      `saveState ${key}`
+    );
   }
 
   async loadState(key) {
