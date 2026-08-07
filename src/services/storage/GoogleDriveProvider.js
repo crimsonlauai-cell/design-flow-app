@@ -120,6 +120,15 @@ export class GoogleDriveProvider extends StorageProvider {
     // Preferred route: the browser talks to Drive itself, in chunks. No
     // base64, no whole file in memory, no single giant request for Apps Script
     // to drop — which is the whole reason large uploads never worked.
+    // Say which pipe carried the file. The two fail in completely different
+    // ways, and working that out from the symptoms alone has already cost an
+    // evening.
+    console.info(
+      `[upload] ${fileName} -> ${
+        isDirectUploadConfigured() && file ? 'DIRECT to Drive' : 'Apps Script (legacy)'
+      }`
+    );
+
     if (isDirectUploadConfigured() && file) {
       // Apps Script resolves the folder, not the browser. The browser's
       // `drive.file` scope only sees files it created itself, so it cannot find
