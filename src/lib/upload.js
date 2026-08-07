@@ -1,5 +1,5 @@
 import { getStorage, downloadBase64 } from '../services/storage';
-import { isDirectUploadConfigured } from '../services/storage/driveDirect';
+import { isDirectUploadConfigured, getAccessToken, hasAccess } from '../services/storage/driveDirect';
 import { buildFileName, buildFolderPath } from './naming';
 
 // ---------------------------------------------------------------------------
@@ -78,6 +78,12 @@ export async function uploadDocument({ file, project, pkg, submission, stage, do
     const size = checkUploadSize(file);
     if (size?.level === 'refuse') throw new Error(size.en);
   }
+  // Ask Google for the token FIRST, before reading anything or building any
+  // paths. The consent popup may only open while the browser still considers
+  // itself inside the click that started this — a couple of awaits beforehand
+  // and it is blocked as an unsolicited popup, which is exactly what happened.
+  if (isDirectUploadConfigured() && !hasAccess()) await getAccessToken();
+
   const fileName = buildFileName({
     project,
     pkg,

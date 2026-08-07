@@ -77,13 +77,28 @@ export async function getAccessToken({ interactive = true } = {}) {
       },
       error_callback: (err) => {
         pendingToken = null;
-        reject(new Error(err?.message || 'Google sign-in was dismissed.'));
+        // The usual cause is the browser refusing the popup because too long
+        // passed since the click — a browser only allows one for a few seconds
+        // after a real user action. Say what to do rather than the raw message.
+        const raw = err?.message || '';
+        reject(
+          new Error(
+            /popup/i.test(raw)
+              ? 'Google could not open its sign-in window. Press Save again — and if it still will not open, allow pop-ups for this site. · Google 授權視窗無法開啟，請再按一次 Save；若仍無法開啟，請允許本網站的彈出式視窗。'
+              : raw || 'Google sign-in was dismissed.'
+          )
+        );
       },
     });
     // '' reuses an existing grant silently; 'consent' forces the dialog.
     client.requestAccessToken({ prompt: interactive ? '' : 'none' });
   });
   return pendingToken;
+}
+
+/** Is there a usable token already? Lets the UI ask for one up front. */
+export function hasAccess() {
+  return !!token && token.expiresAt - 60_000 > Date.now();
 }
 
 export function forgetToken() {
