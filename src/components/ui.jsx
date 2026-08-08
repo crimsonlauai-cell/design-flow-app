@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import clsx from 'clsx';
 import HelpTip from './HelpTip';
@@ -124,7 +125,14 @@ export function Badge({ children, tone = 'slate', className }) {
 
 export function Modal({ open, title, onClose, children, footer, width = 'max-w-lg', help }) {
   if (!open) return null;
-  return (
+  // Rendered into <body>, NOT where it was written. `position: fixed` stops
+  // resolving against the viewport as soon as any ancestor has a transform,
+  // filter or backdrop-filter — and this app's glass cards all carry
+  // backdrop-blur. Inside one, the overlay sized itself to the CARD instead,
+  // so a tall modal ran off the bottom of the page and its own scrollbar could
+  // never reach the last rows. The Approval Register, with 28 drawing rows,
+  // was where that finally showed.
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-sm">
       {/* Capped to the viewport with the BODY as the only scrolling part, so a
           long list (an extracted drawings set runs to 28+ rows) stays reachable
@@ -157,7 +165,8 @@ export function Modal({ open, title, onClose, children, footer, width = 'max-w-l
           </footer>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
