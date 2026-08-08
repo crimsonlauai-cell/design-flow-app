@@ -189,6 +189,26 @@ export async function resumableUpload({ file, name, parentId, onProgress, signal
   const session = start.headers.get('Location');
   if (!session) throw new Error('Drive did not return an upload session.');
 
+  const done = async (res) => {
+    onProgress?.(100);
+    const info = await res.json();
+    return { fileId: info.id, fileUrl: `https://drive.google.com/file/d/${info.id}/view` };
+  };
+
+  // An empty file still has to be finalised, and the chunk loop below would
+  // never run for one — `bytes */0` is how Drive is told "that is all of it".
+  // A zero-byte attachment is a perfectly ordinary thing for someone to upload,
+  // and it was failing with a baffling message about Drive not confirming.
+  if (file.size === 0) {
+    const res = await fetch(session, {
+      method: 'PUT',
+      headers: { 'Content-Range': 'bytes */0' },
+      signal,
+    });
+    if (res.ok) return done(res);
+    throw new Error(`Drive would not accept the empty file (${res.status}).`);
+  }
+
   let offset = 0;
   while (offset < file.size) {
     const end = Math.min(offset + CHUNK, file.size);
@@ -211,12 +231,21 @@ export async function resumableUpload({ file, name, parentId, onProgress, signal
       onProgress?.(Math.min(99, Math.round((offset / file.size) * 100)));
       continue;
     }
-    if (res.ok) {
-      onProgress?.(100);
-      const done = await res.json();
-      return { fileId: done.id, fileUrl: `https://drive.google.com/file/d/${done.id}/view` };
-    }
+    if (res.ok) return done(res);
     throw new Error(`Chunk upload failed (${res.status}): ${(await res.text()).slice(0, 200)}`);
   }
-  throw new Error('Upload ended without Drive confirming the file.');
+
+  // Every byte has been sent and acknowledged, but the last reply was a 308
+  // rather than the final 200 — Drive has the file and has not yet said so.
+  // Asking for the session's status with an empty `bytes */size` PUT settles
+  // it. Treating this as a failure meant discarding a complete upload.
+  const confirm = await fetch(session, {
+    method: 'PUT',
+    headers: { 'Content-Range': `bytes */${file.size}` },
+    signal,
+  });
+  if (confirm.ok) return done(confirm);
+  throw new Error(
+    `Upload ended without Drive confirming the file (status ${confirm.status}).`
+  );
 }
