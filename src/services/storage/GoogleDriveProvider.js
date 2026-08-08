@@ -321,6 +321,58 @@ export class GoogleDriveProvider extends StorageProvider {
     );
   }
 
+  /**
+   * Read many keys in ONE request.
+   *
+   * The board asks for a document per submission, and every extra request is
+   * both a queue slot on a script that answers in seconds and another
+   * independent chance of drawing one of its error pages. Returns a map; a key
+   * the script does not know about is absent, which callers read as empty.
+   *
+   * Anything already in flight or resolved singly is left alone — this is an
+   * addition to loadState, not a replacement.
+   */
+  /** One request per key — the old behaviour, kept as the fallback. */
+  async _loadStatesOneByOne(keys) {
+    const out = {};
+    await Promise.all(
+      keys.map(async (k) => {
+        const v = await this.loadState(k);
+        if (v != null) out[k] = v;
+      })
+    );
+    return out;
+  }
+
+  async loadStates(keys) {
+    const wanted = [...new Set(keys.filter(Boolean))];
+    if (!wanted.length) return {};
+
+    // If the deployed script predates this action, fall back to reading the keys
+    // one at a time. Without this, deploying the front end before redeploying
+    // Apps Script would turn every board into "Not loaded" — the two are
+    // deployed by different people, at different moments, by hand.
+    if (this._noBatch) return this._loadStatesOneByOne(wanted);
+
+    return hedge(async () => {
+      const res = await postGAS(this.apiUrl, { action: 'getStates', keys: wanted });
+      if (res.data?.status === 'success' && res.data.states) return res.data.states;
+      if (/unknown post action/i.test(res.data?.message || '')) {
+        this._noBatch = true;
+        return this._loadStatesOneByOne(wanted);
+      }
+      // Same rule as the single read: only `success` is an answer. `connected`
+      // is doGet's ping and an unrecognisable body is an error page, and
+      // treating either as "all of these are empty" is how live projects got
+      // reported as blank.
+      throw new Error(
+        res.data?.status === 'connected'
+          ? 'Apps Script answered a batch read with its ping response'
+          : 'Apps Script returned an unrecognisable response to a batch read'
+      );
+    }, `loadStates (${wanted.length} keys)`);
+  }
+
   async loadState(key) {
     // Two components asking for the same document at the same moment — which is
     // what an audit page does on mount — should cost ONE round trip, not two.

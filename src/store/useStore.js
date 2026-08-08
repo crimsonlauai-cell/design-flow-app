@@ -167,6 +167,70 @@ export const useStore = create((set, get) => ({
     return doc;
   },
 
+  /**
+   * Every project's package list, then every submission's records, in TWO
+   * requests total — however many projects and submissions there are.
+   *
+   * The dashboard counts KPIs across the whole portfolio, so it needs all of
+   * it. Asking per project meant the number of requests grew with the company's
+   * workload, on a backend whose per-request failure is independent: more
+   * requests is not just slower, it is likelier to come back incomplete.
+   *
+   * The successfully-read flag is set per project exactly as the single load
+   * does it, so the write guard keeps protecting projects that did not arrive.
+   */
+  async loadPortfolio(projectIds) {
+    const ids = [...new Set(projectIds.filter(Boolean))];
+    if (!ids.length) return;
+
+    let docs = {};
+    let ok = true;
+    try {
+      docs = await getStorage().loadStates(ids.map((id) => `${id}/packages`));
+    } catch {
+      ok = false;
+    }
+
+    const targets = [];
+    set((st) => {
+      const projectPackages = { ...st.projectPackages };
+      const packagesLoaded = { ...st.packagesLoaded };
+      ids.forEach((id) => {
+        const doc = ok
+          ? normalizePackagesDoc(docs[`${id}/packages`])
+          : st.projectPackages[id] || emptyPackagesDoc();
+        projectPackages[id] = doc;
+        packagesLoaded[id] = ok || !!st.packagesLoaded[id];
+        Object.entries(doc.submissions || {}).forEach(([packageId, list]) =>
+          (list || []).forEach((sub) => targets.push(submissionKey(id, packageId, sub.id)))
+        );
+      });
+      return { projectPackages, packagesLoaded };
+    });
+
+    if (!targets.length) return;
+    try {
+      const states = await getStorage().loadStates(targets);
+      set((st) => {
+        const submissions = { ...st.submissions };
+        const unreadable = { ...st.unreadableSubmissions };
+        targets.forEach((key) => {
+          submissions[key] = states[key] || emptySubmissionState();
+          unreadable[key] = false;
+        });
+        return { submissions, unreadableSubmissions: unreadable };
+      });
+    } catch {
+      set((st) => {
+        const unreadable = { ...st.unreadableSubmissions };
+        targets.forEach((key) => {
+          unreadable[key] = true;
+        });
+        return { unreadableSubmissions: unreadable };
+      });
+    }
+  },
+
   async _persistPackages(projectId, doc) {
     // Refuse to write a document we never managed to read. Without this, one
     // failed load turns the next "Add Package" into a wipe of the project.
@@ -377,23 +441,39 @@ export const useStore = create((set, get) => ({
     Object.entries(doc.submissions || {}).forEach(([packageId, list]) =>
       (list || []).forEach((s) => targets.push([packageId, s.id]))
     );
-    await Promise.all(
-      targets.map(async ([packageId, submissionId]) => {
-        const key = submissionKey(projectId, packageId, submissionId);
-        try {
-          const remote = await getStorage().loadState(key);
-          set((st) => ({
-            submissions: { ...st.submissions, [key]: remote || emptySubmissionState() },
-            unreadableSubmissions: { ...st.unreadableSubmissions, [key]: false },
-          }));
-        } catch {
-          // A failed read is NOT an empty submission. Saying "Stage 1 in
-          // progress" here once made a submission that was well into Stage 2
-          // look like it had been wiped — the data was safe the whole time.
-          set((st) => ({ unreadableSubmissions: { ...st.unreadableSubmissions, [key]: true } }));
-        }
-      })
+    // ONE request for the whole board, not one per submission. A project with
+    // 48 submissions used to fire 48 requests at a script that answers in
+    // seconds and fails individual requests at random; the board was as slow as
+    // the unluckiest of them.
+    const keys = targets.map(([packageId, submissionId]) =>
+      submissionKey(projectId, packageId, submissionId)
     );
+    try {
+      const states = await getStorage().loadStates(keys);
+      set((st) => {
+        const submissions = { ...st.submissions };
+        const unreadable = { ...st.unreadableSubmissions };
+        keys.forEach((key) => {
+          // A key the backend does not know is genuinely a submission with no
+          // records yet. That is different from a read that FAILED, which is
+          // the catch below.
+          submissions[key] = states[key] || emptySubmissionState();
+          unreadable[key] = false;
+        });
+        return { submissions, unreadableSubmissions: unreadable };
+      });
+    } catch {
+      // A failed read is NOT an empty submission. Saying "Stage 1 in progress"
+      // here once made a submission well into Stage 2 look like it had been
+      // wiped — the data was safe the whole time.
+      set((st) => {
+        const unreadable = { ...st.unreadableSubmissions };
+        keys.forEach((key) => {
+          unreadable[key] = true;
+        });
+        return { unreadableSubmissions: unreadable };
+      });
+    }
   },
 
   async _persist(key, next) {

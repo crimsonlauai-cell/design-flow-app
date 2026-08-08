@@ -4,6 +4,7 @@
 // Matches the StorageProvider contract:
 //   POST { type:'upload', rootFolderId, folderPath[], fileName, mimeType, fileBase64 }
 //        — legacy pipe; cannot carry large files, see resolveFolder below
+//   POST { action:'getStates', keys[] } -> { states: { key: stateData } }
 //   POST { action:'resolveFolder', rootFolderId, folderPath[] } -> { folderId }
 //   POST { action:'shareFile', fileId } -> { fileUrl }
 //   POST { action:'saveState', key, stateData }
@@ -96,6 +97,38 @@ function doPost(e) {
         /* ignore sharing errors */
       }
       return json({ status: 'success', fileUrl: file.getUrl() });
+    }
+
+    // Read MANY keys in one request.
+    //
+    // The single-key read already loads the whole sheet and scans it, so N keys
+    // cost N full sheet reads and N round trips. A project board asks for one
+    // key per submission; at 48 submissions that is 48 requests, each with its
+    // own independent chance of coming back as a Google error page. One request
+    // is both faster and far less likely to fail.
+    //
+    // Keys that are not in the sheet are simply absent from the reply, which is
+    // the batch equivalent of not_found.
+    if (data.action === 'getStates') {
+      const sheet = getStateSheet();
+      const rows = sheet.getDataRange().getValues();
+      const wanted = {};
+      (data.keys || []).forEach(function (k) {
+        wanted[k] = true;
+      });
+      const states = {};
+      for (let i = 1; i < rows.length; i++) {
+        const key = rows[i][0];
+        if (wanted[key] && !Object.prototype.hasOwnProperty.call(states, key)) {
+          try {
+            states[key] = JSON.parse(rows[i][1]);
+          } catch (parseErr) {
+            // A row we cannot parse is not an empty document — say nothing
+            // about it rather than report it as blank.
+          }
+        }
+      }
+      return json({ status: 'success', states: states });
     }
 
     if (data.action === 'saveState') {

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, lazy, Suspense } from 'react';
 import clsx from 'clsx';
 import {
   Gavel,
@@ -34,7 +34,10 @@ import { Badge, Button, EmptyState, GlassCard, Input, Select, TextArea } from '.
 import RecordActions from './RecordActions';
 import UploadProgress from './UploadProgress';
 import VersionedUpload from './VersionedUpload';
-import ApprovalRegisterModal from './ApprovalRegisterModal';
+// Loaded only when opened. It pulls in pdf.js to read the uploaded PDFs, which
+// is the single largest thing in the build — no reason every visitor downloads
+// it before they have opened anything.
+const ApprovalRegisterModal = lazy(() => import('./ApprovalRegisterModal'));
 import { RECORDED_OUTCOMES } from '../models/approvalRegister';
 
 // ---------------------------------------------------------------------------
@@ -479,6 +482,7 @@ export default function AuthorityOutcome({ project, pkg, submission, state, onCo
         )}
 
         {approvalOpen && (
+          <Suspense fallback={null}>
           <ApprovalRegisterModal
             project={project}
             pkg={pkg}
@@ -488,6 +492,7 @@ export default function AuthorityOutcome({ project, pkg, submission, state, onCo
             date={state.completion[3]}
             onClose={() => setApprovalOpen(false)}
           />
+          </Suspense>
         )}
       </GlassCard>
     );

@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { HashRouter, Routes, Route } from 'react-router-dom';
 import { useStore } from './store/useStore';
 import IdentityGate from './components/IdentityGate';
@@ -6,7 +7,9 @@ import Dashboard from './views/Dashboard';
 import ProjectDetail from './views/ProjectDetail';
 import SubmissionView from './views/SubmissionView';
 import CleanupQueue from './views/CleanupQueue';
-import AuditView from './views/AuditView';
+// The audit generator reads uploaded material to fill the Design Change sheets,
+// so it carries pdf.js. Split out of the initial download.
+const AuditView = lazy(() => import('./views/AuditView'));
 
 function App() {
   const signedIn = useStore((s) => s.signedIn);
@@ -21,7 +24,14 @@ function App() {
         <Routes>
           <Route path="/" element={<Dashboard />} />
           <Route path="/project/:projectId" element={<ProjectDetail />} />
-          <Route path="/project/:projectId/audit" element={<AuditView />} />
+          <Route
+            path="/project/:projectId/audit"
+            element={
+              <Suspense fallback={null}>
+                <AuditView />
+              </Suspense>
+            }
+          />
           <Route
             path="/project/:projectId/package/:packageId/submission/:submissionId"
             element={<SubmissionView />}

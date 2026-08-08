@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, lazy, Suspense } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import {
   Lock,
@@ -27,7 +27,9 @@ import CommentThread from '../components/CommentThread';
 import DeadlineTracker from '../components/DeadlineTracker';
 import StageCompletion from '../components/StageCompletion';
 import AuthorityOutcome from '../components/AuthorityOutcome';
-import OutgoingIssueModal from '../components/OutgoingIssueModal';
+// Loaded on open. Same reason as the Approval Register: it reads uploaded PDFs,
+// so it drags pdf.js in with it.
+const OutgoingIssueModal = lazy(() => import('../components/OutgoingIssueModal'));
 import { hasChecklist } from '../models/checklist';
 import { hasDesignChange } from '../models/designChange';
 import { Badge, Button, GlassCard, Input } from '../components/ui';
@@ -596,6 +598,7 @@ export default function SubmissionView() {
       )}
 
       {outgoingOpen && (
+        <Suspense fallback={null}>
         <OutgoingIssueModal
           project={project}
           pkg={pkg}
@@ -603,6 +606,7 @@ export default function SubmissionView() {
           records={records}
           onClose={() => setOutgoingOpen(false)}
         />
+        </Suspense>
       )}
     </div>
   );

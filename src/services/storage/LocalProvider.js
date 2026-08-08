@@ -88,6 +88,20 @@ export class LocalProvider extends StorageProvider {
     return { status: 'success' };
   }
 
+  /** Batch read, for API parity with the remote provider. IndexedDB is local,
+   * so there is nothing to save by batching — the loop is the honest
+   * implementation, not a placeholder. */
+  async loadStates(keys) {
+    const out = {};
+    await Promise.all(
+      [...new Set(keys.filter(Boolean))].map(async (k) => {
+        const v = await this.loadState(k);
+        if (v != null) out[k] = v;
+      })
+    );
+    return out;
+  }
+
   async loadState(key) {
     const raw = localStorage.getItem(STATE_PREFIX + key);
     if (!raw) return null;

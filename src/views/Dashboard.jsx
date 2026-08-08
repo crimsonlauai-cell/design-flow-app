@@ -61,18 +61,15 @@ function KpiCard({ icon: Icon, label, value, hint, tone = 'brand', share }) {
 }
 
 export default function Dashboard() {
-  const loadPackages = useStore((s) => s.loadPackages);
-  const loadProjectSubmissionStates = useStore((s) => s.loadProjectSubmissionStates);
+  const loadPortfolio = useStore((s) => s.loadPortfolio);
   const projectPackages = useStore((s) => s.projectPackages);
   const submissionStates = useStore((s) => s.submissions);
 
   // Packages live in the store, not in the CMP project data, and each
   // submission's records have to be loaded before anything can be counted.
   useEffect(() => {
-    mockProjects.forEach((p) =>
-      loadPackages(p.id).then(() => loadProjectSubmissionStates(p.id))
-    );
-  }, [loadPackages, loadProjectSubmissionStates]);
+    loadPortfolio(mockProjects.map((p) => p.id));
+  }, [loadPortfolio]);
 
   const m = useMemo(
     () => dashboardMetrics(mockProjects, projectPackages, submissionStates),
