@@ -59,14 +59,22 @@ export function splitSubmissionName(name) {
   return { type: String(name || '').trim(), attempt: ATTEMPTS[0] };
 }
 
-function PackageModal({ open, onClose, onSave, existing }) {
+function PackageModal({ open, onClose, onSave, existing, existingNames = [] }) {
   const [type, setType] = useState(existing?.type || PACKAGE_TYPES[0]);
   const [customName, setCustomName] = useState(existing?.type === OTHERS_PACKAGE ? existing.name : '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   const isOthers = type === OTHERS_PACKAGE;
-  const valid = isOthers ? customName.trim().length > 0 : true;
+  const label = (isOthers ? customName : type).trim();
+
+  // The store refuses a duplicate anyway, but only once Save is pressed. Say it
+  // while the name is being chosen, the way the submission dialog does — a
+  // button that looks live and does nothing reads as a broken app.
+  const clash = existingNames.some(
+    (n) => n.toLowerCase() === label.toLowerCase() && n.toLowerCase() !== existing?.name?.toLowerCase()
+  );
+  const valid = label.length > 0 && !clash;
 
   const save = async () => {
     setBusy(true);
@@ -112,6 +120,11 @@ function PackageModal({ open, onClose, onSave, existing }) {
           value={customName}
           onChange={(e) => setCustomName(e.target.value)}
         />
+      )}
+      {clash && (
+        <p className="mt-3 text-xs text-status-red">
+          “{label}” is already in this project. · 此專案已有「{label}」。
+        </p>
       )}
       {error && <p className="mt-3 text-xs text-status-red">{error}</p>}
     </Modal>
@@ -778,6 +791,7 @@ export default function ProjectDetail() {
         <PackageModal
           open
           existing={pkgModal.editing}
+          existingNames={packages.map((p) => p.name)}
           onClose={() => setPkgModal(null)}
           onSave={(payload) =>
             pkgModal.editing
