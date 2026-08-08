@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import clsx from 'clsx';
@@ -124,6 +125,32 @@ export function Badge({ children, tone = 'slate', className }) {
 }
 
 export function Modal({ open, title, onClose, children, footer, width = 'max-w-lg', help }) {
+  // Freeze the page underneath while the dialog is up. Without this the wheel
+  // scrolls whichever of the two happens to be under the pointer, so reaching
+  // the end of a long dialog drags the page behind it as well and the dialog
+  // appears to wander. The scrollbar's width is handed back as padding so the
+  // page does not jump sideways as it disappears.
+  useEffect(() => {
+    if (!open) return undefined;
+    const { body, documentElement: html } = document;
+    // BOTH elements. Which one actually scrolls depends on the document, and
+    // locking only <body> was measured to leave the page behind still moving.
+    const prev = {
+      bodyOverflow: body.style.overflow,
+      htmlOverflow: html.style.overflow,
+      padding: body.style.paddingRight,
+    };
+    const gap = window.innerWidth - html.clientWidth;
+    body.style.overflow = 'hidden';
+    html.style.overflow = 'hidden';
+    if (gap > 0) body.style.paddingRight = `${gap}px`;
+    return () => {
+      body.style.overflow = prev.bodyOverflow;
+      html.style.overflow = prev.htmlOverflow;
+      body.style.paddingRight = prev.padding;
+    };
+  }, [open]);
+
   if (!open) return null;
   // Rendered into <body>, NOT where it was written. `position: fixed` stops
   // resolving against the viewport as soon as any ancestor has a transform,
