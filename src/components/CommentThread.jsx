@@ -481,7 +481,9 @@ export default function CommentThread({
       subtitle={subtitle}
       icon={MessageSquare}
       actions={
-        <div className="flex items-center gap-2">
+        // On a phone the two badges plus the button do not fit on one line, and
+        // the row pushed the whole page 15px wider rather than wrapping.
+        <div className="flex flex-wrap items-center justify-end gap-2">
           <Badge tone="slate">{comments.length} total</Badge>
           {openCount > 0 && <Badge tone="amber">{openCount} open</Badge>}
           {allowComment && (
@@ -561,7 +563,7 @@ export default function CommentThread({
                     </div>
                   </div>
                 ) : (
-                  <p className="mt-2 text-sm text-slate-700">{c.content}</p>
+                  <p className="mt-2 whitespace-pre-wrap break-words text-sm text-slate-700">{c.content}</p>
                 )}
                 <p className="mt-1 text-[11px] text-slate-500">
                   {c.author} ({c.role}){c.editedAt && ' · (edited)'}
@@ -610,7 +612,7 @@ export default function CommentThread({
                           </div>
                         </div>
                       ) : (
-                        <p className="mt-1 text-sm text-slate-600">{r.content}</p>
+                        <p className="mt-1 whitespace-pre-wrap break-words text-sm text-slate-600">{r.content}</p>
                       )}
                       <AttachmentChips
                         attachments={r.attachments}

@@ -19,3 +19,5 @@ dist-beta
 # OS
 .DS_Store
 Thumbs.db
+.gstack/
+.env.qa

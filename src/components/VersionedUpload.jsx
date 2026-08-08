@@ -172,7 +172,9 @@ function UploadWindow({
                         )}
                         <span className="truncate text-xs font-medium text-slate-700">{r.fileName}</span>
                       </div>
-                      {r.note && !isEditing && <p className="mt-1 text-xs text-slate-600">{r.note}</p>}
+                      {r.note && !isEditing && (
+                        <p className="mt-1 whitespace-pre-wrap break-words text-xs text-slate-600">{r.note}</p>
+                      )}
                       <p className="mt-1 flex items-center gap-1 text-[11px] text-slate-500">
                         <Clock className="h-3 w-3" />
                         {new Date(r.timestamp).toLocaleString('en-GB')} · {r.author} ({r.role})

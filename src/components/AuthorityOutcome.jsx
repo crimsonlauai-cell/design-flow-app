@@ -207,7 +207,9 @@ function OutcomeUpload({ project, pkg, submission, docType, label, icon: Icon, r
                       {r.keyDate && <Badge tone="blue">{dateLabel}: {r.keyDate}</Badge>}
                       <span className="truncate text-xs font-medium text-slate-700">{r.fileName}</span>
                     </div>
-                    {r.note && !isEditing && <p className="mt-0.5 text-xs text-slate-600">{r.note}</p>}
+                    {r.note && !isEditing && (
+                      <p className="mt-0.5 whitespace-pre-wrap break-words text-xs text-slate-600">{r.note}</p>
+                    )}
                     <p className="mt-0.5 text-[11px] text-slate-500">
                       {new Date(r.timestamp).toLocaleString('en-GB')} · {r.author}
                       {r.editedAt && ' · (edited)'}
@@ -580,7 +582,9 @@ export default function AuthorityOutcome({ project, pkg, submission, state, onCo
         </div>
       }
     >
-      {outcome.note && <p className="mb-4 text-sm text-slate-600">{outcome.note}</p>}
+      {outcome.note && (
+        <p className="mb-4 whitespace-pre-wrap break-words text-sm text-slate-600">{outcome.note}</p>
+      )}
 
       {outcome.outcome === 'Approval' && (
         <>
