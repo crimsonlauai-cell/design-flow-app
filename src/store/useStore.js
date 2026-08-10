@@ -272,13 +272,60 @@ export const useStore = create((set, get) => ({
     await get()._persistPackages(projectId, { ...doc, packages });
   },
 
+  /**
+   * Deleting a package deletes everything filed under it, so it has to do what
+   * deleting a submission does — for each of them.
+   *
+   * It used to just drop the package from the document. Every submission's
+   * record stream stayed in the sheet, its Drive files were never flagged, and
+   * the Cleanup Queue never heard about any of it. Recreating a package of the
+   * same name then silently re-adopted those records, which is how a brand new
+   * Pile Cap submission opened already showing Stage 1 and 2 complete with two
+   * files from a fortnight earlier.
+   */
   async deletePackage(projectId, packageId) {
     const doc = get().projectPackages[projectId] || emptyPackagesDoc();
+    const list = doc.submissions[packageId] || [];
+
+    // One request for every submission in the package, not one each.
+    const keys = list.map((sub) => submissionKey(projectId, packageId, sub.id));
+    if (keys.length) {
+      const states = await getStorage().loadStates(keys);
+      const stamp = new Date().toISOString();
+      // Sequential: these are writes, and a struggling script handles them
+      // better one at a time than all at once.
+      for (const key of keys) {
+        const state = states[key];
+        if (!state?.records?.length) continue;
+        // eslint-disable-next-line no-await-in-loop
+        await get()._persist(key, {
+          ...state,
+          records: state.records.map((r) =>
+            r.fileUrl && !r.flaggedForCleanup
+              ? { ...r, flaggedForCleanup: true, flaggedBy: get().currentUser, flaggedAt: stamp }
+              : r
+          ),
+        });
+      }
+    }
+
     const submissions = { ...doc.submissions };
     delete submissions[packageId];
     await get()._persistPackages(projectId, {
+      ...doc,
       packages: doc.packages.filter((p) => p.id !== packageId),
       submissions,
+      retired: {
+        ...(doc.retired || {}),
+        [packageId]: [
+          ...((doc.retired || {})[packageId] || []),
+          ...list.map((sub) => ({
+            ...sub,
+            deletedAt: new Date().toISOString(),
+            deletedBy: get().currentUser,
+          })),
+        ],
+      },
     });
   },
 
@@ -341,6 +388,34 @@ export const useStore = create((set, get) => ({
    * The record stream itself is left intact under its own key. It is the audit
    * trail; an Admin purge is what removes it.
    */
+  /**
+   * Move a submission's record stream aside so a submission of the same name can
+   * start genuinely empty.
+   *
+   * The stream is NOT thrown away — a submission id is derived from its name, so
+   * "delete then recreate" and "I deleted the wrong one" look identical from
+   * here, and the records may be the only copy of what was filed.
+   *
+   * The archive key is deliberately not derivable from any packages document,
+   * so no board or dashboard read can reach it: every read path builds its keys
+   * from `doc.submissions`, never by scanning the sheet.
+   */
+  async archiveSubmissionRecords(projectId, packageId, submissionId) {
+    const key = submissionKey(projectId, packageId, submissionId);
+    const existing = await getStorage().loadState(key);
+    if (!existing?.records?.length) return null;
+
+    const archiveKey = `${key}__archived-${todayISO()}`;
+    await getStorage().saveState(archiveKey, {
+      ...existing,
+      archivedAt: new Date().toISOString(),
+      archivedBy: get().currentUser,
+    });
+    // Only once the copy is safely written.
+    await get()._persist(key, emptySubmissionState());
+    return archiveKey;
+  },
+
   async deleteSubmission(projectId, packageId, submissionId) {
     const key = submissionKey(projectId, packageId, submissionId);
     const state = get().submissions[key];

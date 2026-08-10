@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { getProjectById } from '../data/mockProjects';
 import { useStore, submissionKeyOf } from '../store/useStore';
+import { getStorage } from '../services/storage';
 import { can, ACTIONS } from '../lib/permissions';
 import clsx from 'clsx';
 import { submissionStatus } from '../lib/submissionStatus';
@@ -295,7 +296,7 @@ function EditSubmissionModal({ open, onClose, pkg, submission, existingNames = [
   );
 }
 
-function AddSubmissionModal({ open, onClose, pkg, existingNames = [], onCreate }) {
+function AddSubmissionModal({ open, onClose, projectId, pkg, existingNames = [], onCreate, onArchive }) {
   const [type, setType] = useState(SUBMISSION_TYPES[0]);
   const [attempt, setAttempt] = useState(ATTEMPTS[0]);
   const [major, setMajor] = useState(false);
@@ -314,6 +315,52 @@ function AddSubmissionModal({ open, onClose, pkg, existingNames = [], onCreate }
 
   const name = submissionName(type, attempt);
   const duplicate = existingNames.includes(name);
+
+  // A submission's id — and therefore the key its whole record stream hangs
+  // off — is derived from its name. So a name freed up by a deletion still has
+  // the old records sitting behind it, and creating it again silently adopts
+  // them: a brand new submission that opens already showing Stage 2 complete
+  // with someone else's files. Ask the backend before creating, and make the
+  // user say which they meant.
+  const [leftover, setLeftover] = useState(null); // { count, updatedAt } | null
+  const [checking, setChecking] = useState(false);
+  const [reuse, setReuse] = useState(null); // 'reuse' | 'fresh' | null
+
+  useEffect(() => {
+    if (!open || duplicate || !projectId || !pkg?.id) {
+      setLeftover(null);
+      setReuse(null);
+      return undefined;
+    }
+    let cancelled = false;
+    setChecking(true);
+    setLeftover(null);
+    setReuse(null);
+    // Debounced: the type and attempt selects fire together when picking a type
+    // moves the attempt on, and nobody needs two round trips for one choice.
+    const t = setTimeout(async () => {
+      const key = submissionKeyOf(projectId, pkg.id, name.trim().replace(/\s+/g, '-'));
+      try {
+        const states = await getStorage().loadStates([key]);
+        const found = states[key];
+        if (!cancelled && found?.records?.length) {
+          setLeftover({
+            count: found.records.length,
+            updatedAt: found.records[0]?.at || found.records[0]?.timestamp || '',
+          });
+        }
+      } catch {
+        // Could not ask. Say nothing rather than block creation on a backend
+        // hiccup — the worst case is the old behaviour.
+      } finally {
+        if (!cancelled) setChecking(false);
+      }
+    }, 400);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [open, duplicate, projectId, pkg?.id, name]);
 
   // Picking a number that has already been tried moves the attempt on for you —
   // the usual reason to reuse a number is that the last one was not approved.
@@ -336,6 +383,11 @@ function AddSubmissionModal({ open, onClose, pkg, existingNames = [], onCreate }
     setBusy(true);
     setError('');
     try {
+      // Move the old stream aside BEFORE the submission exists, so a failure
+      // here leaves nothing half-made.
+      if (leftover && reuse === 'fresh') {
+        await onArchive(name.trim().replace(/\s+/g, '-'));
+      }
       await onCreate({
         name,
         majorAmendment: major,
@@ -362,7 +414,10 @@ function AddSubmissionModal({ open, onClose, pkg, existingNames = [], onCreate }
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={!allDates || outOfOrder || duplicate || busy} onClick={create}>
+          <Button
+            disabled={!allDates || outOfOrder || duplicate || busy || checking || (leftover && !reuse)}
+            onClick={create}
+          >
             {busy ? 'Creating…' : 'Create Submission'}
           </Button>
         </>
@@ -390,6 +445,41 @@ function AddSubmissionModal({ open, onClose, pkg, existingNames = [], onCreate }
         <p className="-mt-3 mb-4 text-xs text-status-red">
           {name} already exists in this package — choose another attempt.
         </p>
+      )}
+      {leftover && (
+        <div className="-mt-3 mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3">
+          <p className="text-xs leading-relaxed text-amber-900">
+            <strong>{name}</strong> already has {leftover.count} record
+            {leftover.count === 1 ? '' : 's'} filed against it
+            {leftover.updatedAt ? ` (last ${String(leftover.updatedAt).slice(0, 10)})` : ''}, left
+            behind by a submission of this name that was deleted. Say which you mean.
+            <br />
+            此名稱下已有 {leftover.count} 條紀錄
+            {leftover.updatedAt ? `（最後 ${String(leftover.updatedAt).slice(0, 10)}）` : ''}
+            ，屬於先前已刪除的同名 submission。請選擇處理方式。
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant={reuse === 'reuse' ? 'primary' : 'secondary'}
+              onClick={() => setReuse('reuse')}
+            >
+              Bring the old records back · 沿用舊紀錄
+            </Button>
+            <Button
+              size="sm"
+              variant={reuse === 'fresh' ? 'primary' : 'secondary'}
+              onClick={() => setReuse('fresh')}
+            >
+              Start empty · 從空白開始
+            </Button>
+          </div>
+          {reuse === 'fresh' && (
+            <p className="mt-2 text-[11px] text-amber-800">
+              The old records are archived, not deleted. · 舊紀錄會歸檔保留，不會刪除。
+            </p>
+          )}
+        </div>
       )}
 
       <label className="mb-3 flex items-start gap-2.5 rounded-lg bg-white/60 p-3">
@@ -484,6 +574,7 @@ export default function ProjectDetail() {
   const addSubmission = useStore((s) => s.addSubmission);
   const loadProjectSubmissionStates = useStore((s) => s.loadProjectSubmissionStates);
   const unreadableSubmissions = useStore((s) => s.unreadableSubmissions);
+  const archiveSubmissionRecords = useStore((s) => s.archiveSubmissionRecords);
   const doc = useStore((s) => s.projectPackages[projectId]);
   const submissionStates = useStore((s) => s.submissions);
 
@@ -804,10 +895,14 @@ export default function ProjectDetail() {
       {subModal && (
         <AddSubmissionModal
           open
+          projectId={projectId}
           pkg={subModal}
           existingNames={submissionsOf(subModal.id).map((s) => s.name)}
           onClose={() => setSubModal(null)}
           onCreate={(payload) => addSubmission(projectId, subModal.id, payload)}
+          onArchive={(submissionId) =>
+            archiveSubmissionRecords(projectId, subModal.id, submissionId)
+          }
         />
       )}
 
