@@ -302,6 +302,7 @@ function ResubmitPanel({ project, pkg, submission, state, onDone }) {
   return (
     <GlassCard
       title="Re-submit to Authority"
+      help="resubmitAuthority"
       subtitle="Upload the updated Reviewed Submission, then record the new government submission date — the statutory deadline is recalculated from it."
       icon={RotateCcw}
     >
@@ -391,7 +392,7 @@ export default function AuthorityOutcome({ project, pkg, submission, state, onCo
     const recordable = RECORDED_OUTCOMES.includes(status);
     const afterDocSave = recordable && allowed ? () => askApprovalRegister(status) : undefined;
     return (
-      <GlassCard title="Submission Concluded" icon={CheckCircle2}>
+      <GlassCard title="Submission Concluded" icon={CheckCircle2} help="submissionConcluded">
         <div
           className={clsx(
             'flex flex-wrap items-center gap-3 rounded-xl p-4',

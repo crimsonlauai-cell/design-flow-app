@@ -164,6 +164,7 @@ function AuthoritySelector({ project, pkg, submission, state }) {
     return (
       <GlassCard
         title="Submitting Authorities"
+        help="submittingAuthorities"
         subtitle="The statutory bodies confirmed to be reviewing this submission."
         icon={ShieldAlert}
         actions={
@@ -461,6 +462,7 @@ export default function SubmissionView() {
                     : 'The latest Submission Design version from Stage 1.'
                 }
                 badge="First External Issue"
+                help="issuedToConsultant"
                 reportLabel="Submission Report"
                 drawingsLabel="Submission Drawings"
                 emptyText="No Submission Design version was uploaded before Stage 1 closed."
@@ -545,6 +547,7 @@ export default function SubmissionView() {
                     : 'The latest Reviewed Submission from Stage 2.'
                 }
                 badge="Under Authority Review"
+                help="submittedToAuthority"
                 reportLabel="Reviewed Report"
                 drawingsLabel="Reviewed Drawings"
                 emptyText="No Reviewed Submission version was uploaded before Stage 2 closed."
@@ -558,6 +561,7 @@ export default function SubmissionView() {
                 stage={STAGES.AUTHORITY}
                 records={records}
                 title="Authority Comments"
+                help="authorityComments"
                 subtitle="Comments from the statutory authorities, uploaded by the Design Team, with replies."
               />
               <VersionedUpload

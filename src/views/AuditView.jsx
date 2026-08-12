@@ -136,6 +136,7 @@ export default function AuditView() {
           <h1 className="flex items-center gap-2 text-2xl font-bold text-slate-800">
             <FileCheck2 className="h-6 w-6 text-brand" />
             ISO 9001 Audit Documents
+            <HelpTip topic="auditModule" />
           </h1>
           <p className="mt-1 text-sm text-slate-500">
             {project.id} · {project.name} — auto-composed from system data to replace the hand-filled Excel forms.
@@ -199,8 +200,19 @@ export default function AuditView() {
               sheets), so it gets a labelled rail and a scroll lane rather than
               wrapping into an unreadable block. */}
           <div className="no-print flex items-center gap-3 rounded-xl border border-white/60 bg-white/40 px-3 py-2">
-            <span className="shrink-0 text-[10px] font-semibold uppercase tracking-[0.08em] text-slate-500">
+            <span className="flex shrink-0 items-center gap-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-slate-500">
               {PAGES.length} sheet{PAGES.length === 1 ? '' : 's'}
+              {/* The rail belongs to the selected document, so its (?) explains
+                  THAT document rather than the module as a whole. */}
+              <HelpTip
+                topic={
+                  selected === 'dqp'
+                    ? 'designQualityPlan'
+                    : selected === 'checklist'
+                      ? 'checklist'
+                      : 'outgoingRegister'
+                }
+              />
             </span>
             <div className="flex flex-1 items-center gap-2 overflow-x-auto pb-0.5">
             {PAGES.map((pg) => (

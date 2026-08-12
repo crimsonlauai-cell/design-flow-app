@@ -259,6 +259,7 @@ export default function VersionedUpload({
   versionStart = 0,
   block = 'submission',
   dateLabel = 'Key date',
+  help,
 }) {
   const role = useStore((s) => s.role);
   const currentUser = useStore((s) => s.currentUser);
@@ -367,7 +368,7 @@ export default function VersionedUpload({
   };
 
   return (
-    <GlassCard title={title} subtitle={subtitle} icon={UploadCloud}>
+    <GlassCard title={title} subtitle={subtitle} icon={UploadCloud} help={help}>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {slots.map((slot) => (
           <UploadWindow

@@ -51,20 +51,16 @@ export const HELP = {
     ],
     body: [
       [
-        'Use **Month / Year / All** at the top of the card to change the period. The large figure and the chart both follow it: Month shows the last twelve months, Year and All show one bar per year.',
-        '可透過卡片上方的 **Month / Year / All** 切換統計期間，主要數字與圖表會一併變更：Month 顯示最近十二個月，Year 及 All 則以年度為單位。',
+        'Switch the period with **Month / Year / All**. The figure and the chart follow it: Month shows the last twelve months, Year and All show one bar per year.',
+        '可用 **Month / Year / All** 切換期間，數字與圖表一併變更：Month 顯示最近十二個月，Year 及 All 以年度為單位。',
       ],
       [
-        'Month is the default because month-end reporting is the routine use. If historical cases are still being entered, switch to Year or All — a submission concluded in a previous year is counted there, not under this month.',
-        '預設為 Month，因月結為日常用途。如仍在補入過往個案，請切換至 Year 或 All：於往年結案的 submission 會計入該處，而不會出現在本月數字內。',
+        'A submission concluded in an earlier year is counted under Year or All, never under this month. A month with nothing concluded is drawn as empty rather than skipped.',
+        '於往年結案的 submission 計入 Year 或 All，不會出現在本月數字。並無結案的月份以空白柱顯示，不予略過。',
       ],
       [
-        'A month with nothing concluded is drawn as an empty bar, not skipped. An unusually quiet month is itself worth seeing.',
-        '若某月並無結案，該月仍以空白柱顯示而不予略過，因為異常淡靜的月份本身即具參考價值。',
-      ],
-      [
-        '**Concluded is not the same as Approved.** A submission also concludes on a Disapproval or a Withdraw. This figure counts every submission that reached the end of its road, whichever end it was.',
-        '**「已結案」不等同「已批准」。** Submission 於不批准或撤回時同樣屬結案。此數字統計所有已走完流程的 submission，不論結果為何。',
+        '**Concluded is not the same as Approved.** A Disapproval or a Withdraw also concludes a submission.',
+        '**「已結案」不等同「已批准」。** 不批准或撤回同樣屬結案。',
       ],
     ],
     warn: [
@@ -96,6 +92,139 @@ export const HELP = {
     warn: [
       'A concluded submission is never counted, even if its decision arrived late. This is a list of what still needs chasing, not a record of past performance.',
       '已結案的 submission 一律不予計入，即使其決定逾期送達。此數字用以顯示尚待跟進的個案，而非過往表現紀錄。',
+    ],
+  },
+
+  // ---- Stage 2 / 3 read-only panels --------------------------------------
+  issuedToConsultant: {
+    title: ['Issued to Consultant', '已發出予顧問'],
+    what: [
+      'The exact Submission Design version that went out when Stage 1 closed.',
+      'Stage 1 完成時實際發出的 Submission Design 版本。',
+    ],
+    body: [
+      [
+        'Shown for reference only — there is nothing to upload here. It is the same files as Stage 1’s Submission Design, held in view so comments below can be read against what the consultant actually received.',
+        '此處僅供參考，無須上傳任何檔案。內容與 Stage 1 的 Submission Design 相同，置於此處是為了讓下方的意見能對照顧問實際收到的版本。',
+      ],
+      [
+        'If the wrong version went out, correct it at Stage 1 — not here.',
+        '如發出版本有誤，請於 Stage 1 更正，而非在此處處理。',
+      ],
+    ],
+  },
+
+  submittedToAuthority: {
+    title: ['Submitted to Authority', '已呈交政府'],
+    what: [
+      'The Reviewed Submission that went to the authority when Stage 2 closed.',
+      'Stage 2 完成時呈交政府的 Reviewed Submission。',
+    ],
+    body: [
+      [
+        'Reference only. The date shown is the date submitted to government, and the statutory deadline is counted from it.',
+        '僅供參考。所示日期為呈交政府之日期，法定審批期限由該日起計。',
+      ],
+      [
+        'A later re-submission does not replace this panel; it is recorded separately so the original issue stays visible.',
+        '其後的重新呈交不會取代此處內容，而是另行記錄，以保留最初呈交的版本。',
+      ],
+    ],
+  },
+
+  // ---- Stage 3 -----------------------------------------------------------
+  authorityComments: {
+    title: ['Authority Comments', '政府意見'],
+    what: [
+      'Comments received from the statutory authorities, entered by the Design Team, with your replies.',
+      '由設計部輸入的政府部門意見，以及我方的回覆。',
+    ],
+    body: [
+      [
+        'Choose **which authority** the comment came from. A submission reviewed by several bodies keeps them apart here, so each one’s position can be read on its own.',
+        '請選擇該意見**來自哪一個部門**。同一份 submission 若由多個部門審批，系統會分別記錄，以便逐一檢視各部門的立場。',
+      ],
+      [
+        'Link the comment to the version it targets, and attach the authority’s letter if there is one.',
+        '請將意見連結至其針對的版本；如有部門來函，一併附加。',
+      ],
+    ],
+    warn: [
+      'Attachments upload only when you press Save Comment.',
+      '附件須按下 Save Comment 後方會上載。',
+    ],
+  },
+
+  resubmitAuthority: {
+    title: ['Re-submit to Authority', '重新呈交政府'],
+    what: [
+      'Send a revised issue back to government after a Disapproval or a Withdraw and Resubmit.',
+      '於收到不批准或撤回重交的決定後，將修訂版本重新呈交政府。',
+    ],
+    body: [
+      [
+        'Upload the updated Reviewed Submission, then record the new date submitted to government. **The statutory deadline is recalculated from that date** and the countdown starts again.',
+        '先上傳更新後的 Reviewed Submission，再記錄新的呈交政府日期。**法定審批期限將由該日重新計算**，倒數亦重新開始。',
+      ],
+      [
+        'Everything already recorded stays. The earlier decision and its documents become history rather than being replaced.',
+        '既有紀錄一律保留。先前的決定及其文件會成為歷史紀錄，而非被覆蓋。',
+      ],
+    ],
+  },
+
+  submissionConcluded: {
+    title: ['Submission Concluded', 'Submission 已結案'],
+    what: [
+      'This submission has reached a final outcome and is no longer waiting on anyone.',
+      '此 submission 已取得最終結果，不再有待辦事項。',
+    ],
+    body: [
+      [
+        '**Concluded is not the same as approved.** A submission also concludes on a Disapproval or a Withdraw; the outcome is shown beside it.',
+        '**「已結案」不等同「已批准」。** 不批准或撤回同樣屬結案，實際結果會一併顯示。',
+      ],
+      [
+        'On an Approval, the approval letter and the stamped drawings are held here, and the package appears in the project’s Approval Register. There is no approved report — the authority stamps drawings only.',
+        '如獲批准，批准信及已蓋章圖則會存於此處，該 package 亦會列入專案的 Approval Register。政府只會蓋章圖則，不設已批准報告。',
+      ],
+    ],
+  },
+
+  // ---- ISO 9001 audit ----------------------------------------------------
+  auditModule: {
+    title: ['ISO 9001 Audit Documents', 'ISO 9001 審核文件'],
+    what: [
+      'The audit forms, composed from records already in the system rather than typed again.',
+      '審核表格由系統既有紀錄自動組成，毋須重複輸入。',
+    ],
+    body: [
+      [
+        'Choose a document above, then a page. Everything shown is drawn from this project’s submissions, so a sheet cannot disagree with the records behind it.',
+        '請於上方選擇文件及頁面。所有內容均取自本專案的 submission 紀錄，故表格內容不會與紀錄有所出入。',
+      ],
+      [
+        'Fields with a pale blue background can be corrected by hand where the system has no source for them. Use **Print A4** for a copy to sign and file.',
+        '淺藍色底的欄位可供人手填寫，適用於系統無資料來源的項目。如需簽署存檔，請使用 **Print A4**。',
+      ],
+    ],
+  },
+
+  designQualityPlan: {
+    title: ['Design Quality Plan', '設計品質計劃'],
+    what: [
+      'The project-level quality plan: a cover, the scope of works, and one Design Change sheet for each submission.',
+      '專案層面的品質計劃，包括封面、工程範圍，以及每份 submission 各一頁的設計變更表。',
+    ],
+    body: [
+      [
+        'The tabs beneath run in the order the document is assembled. A Design Change sheet records **why** that submission happened and what changed, filled in from the incoming material recorded at Stage 1.',
+        '下方分頁依文件裝訂次序排列。設計變更表用以說明該份 submission **因何而起**及變更內容，資料取自 Stage 1 所記錄的來文材料。',
+      ],
+      [
+        'Pages appear as submissions are created, so the plan grows with the project. Print the whole set at the end.',
+        '頁面會隨 submission 建立而增加，計劃書亦隨專案擴充。可於完成後整份列印。',
+      ],
     ],
   },
 

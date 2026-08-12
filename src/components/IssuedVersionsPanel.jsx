@@ -52,12 +52,19 @@ export default function IssuedVersionsPanel({
   reportLabel = 'Report',
   drawingsLabel = 'Drawings',
   emptyText = 'No version was uploaded before the stage closed.',
+  help,
 }) {
   const report = versionsOf(records, stage, DOC_TYPES.REPORT, 'submission')[0];
   const drawing = versionsOf(records, stage, DOC_TYPES.DRAWINGS, 'submission')[0];
 
   return (
-    <GlassCard title={title} subtitle={subtitle} icon={Send} actions={badge && <Badge tone="green">{badge}</Badge>}>
+    <GlassCard
+      title={title}
+      subtitle={subtitle}
+      icon={Send}
+      help={help}
+      actions={badge && <Badge tone="green">{badge}</Badge>}
+    >
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         <IssuedRow icon={FileText} label={reportLabel} record={report} emptyText={emptyText} />
         <IssuedRow icon={PenLine} label={drawingsLabel} record={drawing} emptyText={emptyText} />

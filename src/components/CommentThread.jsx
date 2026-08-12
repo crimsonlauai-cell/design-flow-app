@@ -405,6 +405,7 @@ export default function CommentThread({
   subtitle = 'Comments and replies may cycle any number of rounds within this stage.',
   sources,
   withChannel = false,
+  help,
 }) {
   const role = useStore((s) => s.role);
   const currentUser = useStore((s) => s.currentUser);
@@ -480,6 +481,7 @@ export default function CommentThread({
       title={title}
       subtitle={subtitle}
       icon={MessageSquare}
+      help={help}
       actions={
         // On a phone the two badges plus the button do not fit on one line, and
         // the row pushed the whole page 15px wider rather than wrapping.
