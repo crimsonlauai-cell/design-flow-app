@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   FolderGit2,
@@ -31,7 +31,7 @@ const TONES = {
  * A KPI reads as a number first. The optional bar turns an abstract count into a
  * share of the whole, which is the question anyone actually asks of it.
  */
-function KpiCard({ icon: Icon, label, value, hint, tone = 'brand', share, help, children }) {
+function KpiCard({ icon: Icon, label, value, hint, tone = 'brand', share, help, control, children }) {
   const t = TONES[tone];
   return (
     <div className="glass-panel relative overflow-hidden p-5">
@@ -43,9 +43,12 @@ function KpiCard({ icon: Icon, label, value, hint, tone = 'brand', share, help, 
           {label}
           {help && <HelpTip topic={help} />}
         </span>
-        <span className={clsx('flex h-9 w-9 shrink-0 items-center justify-center rounded-lg', t.chip)}>
-          <Icon className="h-5 w-5" />
-        </span>
+        <div className="flex shrink-0 items-center gap-2">
+          {control}
+          <span className={clsx('flex h-9 w-9 items-center justify-center rounded-lg', t.chip)}>
+            <Icon className="h-5 w-5" />
+          </span>
+        </div>
       </div>
       <div className="mt-3 text-[2rem] font-bold leading-none tracking-tight text-slate-800 tabular-nums">
         {value}
@@ -65,32 +68,64 @@ function KpiCard({ icon: Icon, label, value, hint, tone = 'brand', share, help, 
 }
 
 /**
- * Six months of conclusions as bars. Empty months are drawn as empty, not
- * skipped — "nothing concluded in May" is a fact about May, and a chart that
- * silently closes the gap hides exactly the pattern worth seeing.
+ * Conclusions over time as bars — twelve months, or one bar per year.
+ *
+ * Empty months are drawn as empty rather than skipped: "nothing concluded in
+ * May" is a fact about May, and a chart that silently closes the gap hides
+ * exactly the pattern worth seeing. Empty YEARS are a different matter and are
+ * simply absent — a gap between 2019 and 2025 tells nobody anything.
  */
-function MonthBars({ months }) {
-  const peak = Math.max(1, ...months.map((x) => x.n));
+function Bars({ items, empty }) {
+  if (!items.length) {
+    return <div className="mt-3 border-t border-white/60 pt-3 text-[11px] text-slate-400">{empty}</div>;
+  }
+  const peak = Math.max(1, ...items.map((x) => x.n));
   return (
     <div className="mt-3 border-t border-white/60 pt-3">
-      <div className="flex items-end gap-1.5" style={{ height: 34 }}>
-        {months.map((mo) => (
-          <div key={mo.ym} className="flex flex-1 flex-col items-center justify-end gap-1" title={`${mo.ym}: ${mo.n}`}>
-            <span className="text-[10px] font-semibold tabular-nums text-slate-500">{mo.n || ''}</span>
+      <div className="flex items-end gap-1" style={{ height: 34 }}>
+        {items.map((it) => (
+          <div key={it.key} className="flex flex-1 flex-col items-center justify-end gap-1" title={`${it.key}: ${it.n}`}>
+            <span className="text-[10px] font-semibold tabular-nums text-slate-500">{it.n || ''}</span>
             <div
-              className={clsx('w-full rounded-sm', mo.n ? 'bg-status-green/70' : 'bg-slate-200')}
-              style={{ height: mo.n ? `${Math.max(4, (mo.n / peak) * 22)}px` : '2px' }}
+              className={clsx('w-full rounded-sm', it.n ? 'bg-status-green/70' : 'bg-slate-200')}
+              style={{ height: it.n ? `${Math.max(4, (it.n / peak) * 22)}px` : '2px' }}
             />
           </div>
         ))}
       </div>
-      <div className="mt-1 flex gap-1.5">
-        {months.map((mo) => (
-          <span key={mo.ym} className="flex-1 text-center text-[9px] tabular-nums text-slate-400">
-            {mo.label}
+      <div className="mt-1 flex gap-1">
+        {items.map((it) => (
+          <span key={it.key} className="flex-1 text-center text-[9px] tabular-nums text-slate-400">
+            {it.label}
           </span>
         ))}
       </div>
+    </div>
+  );
+}
+
+/** Month / Year / All. Small, because it sits inside a KPI tile. */
+function PeriodSwitch({ value, onChange }) {
+  const opts = [
+    ['month', 'Month'],
+    ['year', 'Year'],
+    ['all', 'All'],
+  ];
+  return (
+    <div className="flex gap-0.5 rounded-md bg-slate-200/60 p-0.5">
+      {opts.map(([key, label]) => (
+        <button
+          key={key}
+          type="button"
+          onClick={() => onChange(key)}
+          className={clsx(
+            'rounded px-1.5 py-0.5 text-[10px] font-semibold transition',
+            value === key ? 'bg-white text-slate-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+          )}
+        >
+          {label}
+        </button>
+      ))}
     </div>
   );
 }
@@ -121,6 +156,12 @@ export default function Dashboard() {
     loadPortfolio(mockProjects.map((p) => p.id));
   }, [loadPortfolio]);
 
+  // Month by default, as agreed: month-end is the routine use. Year and All
+  // exist because historical cases are being back-entered — a submission
+  // concluded in 2025 is real work, and a tile that can only say "0 this month"
+  // would make the system look broken while that backlog goes in.
+  const [period, setPeriod] = useState('month');
+
   const m = useMemo(
     () => dashboardMetrics(mockProjects, projectPackages, submissionStates),
     [projectPackages, submissionStates]
@@ -149,12 +190,35 @@ export default function Dashboard() {
         <KpiCard
           icon={CheckCircle2}
           label="Concluded Submissions"
-          value={m.conclusions.thisMonth}
-          hint={`This month · ${m.conclusions.thisYear} this year · ${m.concluded} all time`}
+          value={
+            period === 'month'
+              ? m.conclusions.thisMonth
+              : period === 'year'
+                ? m.conclusions.thisYear
+                : m.conclusions.all
+          }
+          hint={
+            period === 'month'
+              ? `This month · ${m.conclusions.thisYear} this year · ${m.conclusions.all} all time`
+              : period === 'year'
+                ? `This year · ${m.conclusions.thisMonth} this month · ${m.conclusions.all} all time`
+                : `All time · ${m.conclusions.thisYear} this year`
+          }
           tone="green"
           help="kpiConcluded"
+          control={<PeriodSwitch value={period} onChange={setPeriod} />}
         >
-          <MonthBars months={m.conclusions.months} />
+          {period === 'month' ? (
+            <Bars
+              items={m.conclusions.months.map((x) => ({ key: x.ym, label: x.label, n: x.n }))}
+              empty="No months to show yet"
+            />
+          ) : (
+            <Bars
+              items={m.conclusions.years.map((x) => ({ key: x.year, label: x.label, n: x.n }))}
+              empty="Nothing concluded yet · 尚無已結案項目"
+            />
+          )}
         </KpiCard>
         <KpiCard
           icon={AlertTriangle}

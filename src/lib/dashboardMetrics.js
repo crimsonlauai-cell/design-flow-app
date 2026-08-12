@@ -56,11 +56,12 @@ function groupConclusions(dates, now = new Date()) {
     byYear[y] = (byYear[y] || 0) + 1;
   });
 
-  // The last 6 months INCLUDING the empty ones. A month with nothing concluded
-  // is a fact about the month, not a gap in the chart.
+  // The last 12 months INCLUDING the empty ones. A month with nothing concluded
+  // is a fact about the month, not a gap in the chart. Twelve rather than six
+  // so a full year is visible without switching view.
   const months = [];
   const cursor = new Date(now.getFullYear(), now.getMonth(), 1);
-  for (let i = 5; i >= 0; i -= 1) {
+  for (let i = 11; i >= 0; i -= 1) {
     const d = new Date(cursor.getFullYear(), cursor.getMonth() - i, 1);
     const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
     months.push({ ym, label: ym.slice(2).replace('-', '/'), n: byMonth[ym] || 0 });
@@ -70,9 +71,13 @@ function groupConclusions(dates, now = new Date()) {
     thisMonth: byMonth[thisMonth] || 0,
     thisYear: byYear[thisYear] || 0,
     months,
+    all: dates.filter(Boolean).length,
+    // Oldest first, so the yearly chart reads left to right like the monthly
+    // one. Only years that actually contain something — unlike months, a gap
+    // year between 2019 and 2025 says nothing anyone needs.
     years: Object.entries(byYear)
-      .map(([year, n]) => ({ year, n }))
-      .sort((a, b) => b.year.localeCompare(a.year)),
+      .map(([year, n]) => ({ year, label: year.slice(2), n }))
+      .sort((a, b) => a.year.localeCompare(b.year)),
   };
 }
 

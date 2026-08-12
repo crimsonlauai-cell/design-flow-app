@@ -51,8 +51,12 @@ export const HELP = {
     ],
     body: [
       [
-        'The large figure is **this calendar month**. The line under it gives this year and the all-time total, and the bars show the last six months so the trend is visible rather than assumed.',
-        '主要數字為**本曆月**的結案數；其下一行為本年度及累計總數，柱狀圖則顯示最近六個月的走勢，以便直接觀察趨勢。',
+        'Use **Month / Year / All** at the top of the card to change the period. The large figure and the chart both follow it: Month shows the last twelve months, Year and All show one bar per year.',
+        '可透過卡片上方的 **Month / Year / All** 切換統計期間，主要數字與圖表會一併變更：Month 顯示最近十二個月，Year 及 All 則以年度為單位。',
+      ],
+      [
+        'Month is the default because month-end reporting is the routine use. If historical cases are still being entered, switch to Year or All — a submission concluded in a previous year is counted there, not under this month.',
+        '預設為 Month，因月結為日常用途。如仍在補入過往個案，請切換至 Year 或 All：於往年結案的 submission 會計入該處，而不會出現在本月數字內。',
       ],
       [
         'A month with nothing concluded is drawn as an empty bar, not skipped. An unusually quiet month is itself worth seeing.',
