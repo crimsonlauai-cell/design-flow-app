@@ -20,6 +20,81 @@
 // ---------------------------------------------------------------------------
 
 export const HELP = {
+  // ---- dashboard KPIs ----------------------------------------------------
+  kpiActiveProjects: {
+    title: ['Active Projects', '進行中專案'],
+    what: [
+      'How many projects are open, and where their live submissions currently sit.',
+      '目前開啟中的專案數目，以及其進行中 submission 所處的階段分佈。',
+    ],
+    body: [
+      [
+        'The three boxes below split the submissions that have **not** concluded by the stage they are waiting in: Stage 1 internal design, Stage 2 with the consultant, Stage 3 with the authority.',
+        '下方三格按所處階段劃分**尚未結案**的 submission：Stage 1 為內部設計，Stage 2 為顧問審閱，Stage 3 為政府審批。',
+      ],
+      [
+        'A concluded submission is not counted here — it is no longer waiting on anyone. It appears under Concluded Submissions instead.',
+        '已結案的 submission 不計入此處，因其已無待辦事項，該數字改於「Concluded Submissions」呈現。',
+      ],
+      [
+        'A large Stage 3 figure is normal: statutory review takes one to two months. A large Stage 1 or 2 figure is work sitting with us.',
+        'Stage 3 數字較大屬正常現象，法定審批需時一至兩個月；Stage 1 或 2 數字偏高，則代表工作積壓於我方。',
+      ],
+    ],
+  },
+
+  kpiConcluded: {
+    title: ['Concluded Submissions', '已結案 Submission'],
+    what: [
+      'How many submissions reached a final outcome this month, this year, and in total.',
+      '本月、本年度及累計已取得最終結果的 submission 數目。',
+    ],
+    body: [
+      [
+        'The large figure is **this calendar month**. The line under it gives this year and the all-time total, and the bars show the last six months so the trend is visible rather than assumed.',
+        '主要數字為**本曆月**的結案數；其下一行為本年度及累計總數，柱狀圖則顯示最近六個月的走勢，以便直接觀察趨勢。',
+      ],
+      [
+        'A month with nothing concluded is drawn as an empty bar, not skipped. An unusually quiet month is itself worth seeing.',
+        '若某月並無結案，該月仍以空白柱顯示而不予略過，因為異常淡靜的月份本身即具參考價值。',
+      ],
+      [
+        '**Concluded is not the same as Approved.** A submission also concludes on a Disapproval or a Withdraw. This figure counts every submission that reached the end of its road, whichever end it was.',
+        '**「已結案」不等同「已批准」。** Submission 於不批准或撤回時同樣屬結案。此數字統計所有已走完流程的 submission，不論結果為何。',
+      ],
+    ],
+    warn: [
+      'Counted on the date the decision was received, not the date somebody entered it. A decision received in March but typed in during April counts to March.',
+      '統計依據為收到決定的日期，而非輸入系統的日期。三月收到、四月才輸入的決定，仍計入三月。',
+    ],
+  },
+
+  kpiOverdue: {
+    title: ['Overdue', '逾期'],
+    what: [
+      'Live submissions that have passed their statutory deadline without a decision.',
+      '已超過法定審批期限但仍未取得決定的進行中 submission。',
+    ],
+    body: [
+      [
+        'The deadline is the date submitted to the authority plus the statutory window — **one month** normally, **two months** for a 1st Submission or a Major Amendment.',
+        '期限為送交政府當日加上法定審批期：一般為**一個月**，首次提交或重大修訂則為**兩個月**。',
+      ],
+      [
+        'The line underneath warns of submissions due within the next seven days, so they can be chased before they become overdue.',
+        '下方提示為未來七日內到期的 submission，以便及早跟進，避免逾期。',
+      ],
+      [
+        'Only Stage 3 submissions can be overdue in this sense. Stage 1 and Stage 2 have target dates rather than statutory deadlines.',
+        '僅 Stage 3 的 submission 適用此逾期定義；Stage 1 及 Stage 2 只設目標日期，並無法定期限。',
+      ],
+    ],
+    warn: [
+      'A concluded submission is never counted, even if its decision arrived late. This is a list of what still needs chasing, not a record of past performance.',
+      '已結案的 submission 一律不予計入，即使其決定逾期送達。此數字用以顯示尚待跟進的個案，而非過往表現紀錄。',
+    ],
+  },
+
   // ---- global ------------------------------------------------------------
   saveGate: {
     title: ['Choosing a file is not saving it', '選擇檔案並不等於已儲存'],

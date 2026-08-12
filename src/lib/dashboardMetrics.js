@@ -1,6 +1,8 @@
-import { STAGES } from '../models/schema';
+import { STAGES, STAGE_ORDER } from '../models/schema';
 import { submissionStatus, finalStatusOf } from './submissionStatus';
+import { currentStageOf } from './stageMachine';
 import { daysRemaining } from './sla';
+import { toISODate } from './dates';
 import { submissionKeyOf } from '../store/useStore';
 
 // ---------------------------------------------------------------------------
@@ -30,21 +32,53 @@ export function allSubmissions(projects, projectPackages, submissionStates) {
 }
 
 /**
- * Average conclusions per calendar month, measured from the first one to
- * now. Reported as 0.0 until something has actually concluded, rather than
- * dividing by a window nobody chose.
+ * Conclusions grouped by the calendar month and year they happened in.
+ *
+ * Deliberately NOT an all-time average. One busy month two years ago props an
+ * average up indefinitely, so it stops answering the only question worth asking
+ * of a throughput figure: is this month better or worse than the last?
+ *
+ * Grouped on the local calendar date the submission concluded on — the date the
+ * authority's decision carries, never the moment somebody typed it in.
  */
-function throughputPerMonth(concludedDates, now = new Date()) {
-  if (!concludedDates.length) return '0.0';
-  const first = concludedDates.map((d) => new Date(d)).sort((a, b) => a - b)[0];
-  const months =
-    (now.getFullYear() - first.getFullYear()) * 12 + (now.getMonth() - first.getMonth()) + 1;
-  return (concludedDates.length / Math.max(months, 1)).toFixed(1);
+function groupConclusions(dates, now = new Date()) {
+  const nowKey = toISODate(now); // YYYY-MM-DD, local
+  const thisMonth = nowKey.slice(0, 7);
+  const thisYear = nowKey.slice(0, 4);
+
+  const byMonth = {};
+  const byYear = {};
+  dates.forEach((d) => {
+    if (!d) return;
+    const ym = String(d).slice(0, 7);
+    const y = String(d).slice(0, 4);
+    byMonth[ym] = (byMonth[ym] || 0) + 1;
+    byYear[y] = (byYear[y] || 0) + 1;
+  });
+
+  // The last 6 months INCLUDING the empty ones. A month with nothing concluded
+  // is a fact about the month, not a gap in the chart.
+  const months = [];
+  const cursor = new Date(now.getFullYear(), now.getMonth(), 1);
+  for (let i = 5; i >= 0; i -= 1) {
+    const d = new Date(cursor.getFullYear(), cursor.getMonth() - i, 1);
+    const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    months.push({ ym, label: ym.slice(2).replace('-', '/'), n: byMonth[ym] || 0 });
+  }
+
+  return {
+    thisMonth: byMonth[thisMonth] || 0,
+    thisYear: byYear[thisYear] || 0,
+    months,
+    years: Object.entries(byYear)
+      .map(([year, n]) => ({ year, n }))
+      .sort((a, b) => b.year.localeCompare(a.year)),
+  };
 }
 
 /**
  * @returns {{activeProjects, concluded, approved, inProgress, overdue,
- *            dueSoon, throughput, byOutcome, total}}
+ *            dueSoon, byStage, conclusions, byOutcome, total}}
  */
 export function dashboardMetrics(projects, projectPackages, submissionStates, now = new Date()) {
   const rows = allSubmissions(projects, projectPackages, submissionStates);
@@ -55,6 +89,9 @@ export function dashboardMetrics(projects, projectPackages, submissionStates, no
   let inProgress = 0;
   let overdue = 0;
   let dueSoon = 0;
+  // Where the live work is sitting right now. Only submissions that have NOT
+  // concluded count — a finished one is not waiting on anybody.
+  const byStage = STAGE_ORDER.reduce((acc, st) => ({ ...acc, [st]: 0 }), {});
 
   rows.forEach(({ state }) => {
     const status = submissionStatus(state);
@@ -65,7 +102,11 @@ export function dashboardMetrics(projects, projectPackages, submissionStates, no
       if (outcome in byOutcome) byOutcome[outcome] += 1;
       return; // a concluded submission has no clock left to run
     }
-    if (state) inProgress += 1;
+    if (state) {
+      inProgress += 1;
+      const stage = currentStageOf(state);
+      if (stage in byStage) byStage[stage] += 1;
+    }
 
     // Only a live Stage 3 submission can be overdue against the statutory date.
     const deadline = state?.deadline;
@@ -79,12 +120,13 @@ export function dashboardMetrics(projects, projectPackages, submissionStates, no
   return {
     activeProjects: projects.filter((p) => p.status === 'Active').length,
     total: rows.length,
-    concluded,
+    concluded, // all time — the running total, kept as context
     approved: byOutcome.Approved,
     inProgress,
+    byStage,
     overdue,
     dueSoon,
-    throughput: throughputPerMonth(concludedDates, now),
+    conclusions: groupConclusions(concludedDates, now),
     byOutcome,
   };
 }

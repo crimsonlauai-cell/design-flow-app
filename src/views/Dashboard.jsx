@@ -5,7 +5,6 @@ import {
   ArrowRight,
   Activity,
   CheckCircle2,
-  Gauge,
   AlertTriangle,
   Layers,
 } from 'lucide-react';
@@ -13,6 +12,7 @@ import clsx from 'clsx';
 import { mockProjects } from '../data/mockProjects';
 import { useStore } from '../store/useStore';
 import { dashboardMetrics, projectSummary } from '../lib/dashboardMetrics';
+import HelpTip from '../components/HelpTip';
 
 // ---------------------------------------------------------------------------
 // Management dashboard. Every figure is derived from the live record streams —
@@ -31,15 +31,18 @@ const TONES = {
  * A KPI reads as a number first. The optional bar turns an abstract count into a
  * share of the whole, which is the question anyone actually asks of it.
  */
-function KpiCard({ icon: Icon, label, value, hint, tone = 'brand', share }) {
+function KpiCard({ icon: Icon, label, value, hint, tone = 'brand', share, help, children }) {
   const t = TONES[tone];
   return (
     <div className="glass-panel relative overflow-hidden p-5">
-      {/* A hairline of the tone colour, so the four cards read as a set without
+      {/* A hairline of the tone colour, so the cards read as a set without
           shouting. */}
       <span className={clsx('absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r to-transparent', t.rule)} />
       <div className="flex items-start justify-between gap-3">
-        <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">{label}</span>
+        <span className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">
+          {label}
+          {help && <HelpTip topic={help} />}
+        </span>
         <span className={clsx('flex h-9 w-9 shrink-0 items-center justify-center rounded-lg', t.chip)}>
           <Icon className="h-5 w-5" />
         </span>
@@ -56,6 +59,53 @@ function KpiCard({ icon: Icon, label, value, hint, tone = 'brand', share }) {
         </div>
       )}
       {hint && <div className="mt-2 text-xs text-slate-500">{hint}</div>}
+      {children}
+    </div>
+  );
+}
+
+/**
+ * Six months of conclusions as bars. Empty months are drawn as empty, not
+ * skipped — "nothing concluded in May" is a fact about May, and a chart that
+ * silently closes the gap hides exactly the pattern worth seeing.
+ */
+function MonthBars({ months }) {
+  const peak = Math.max(1, ...months.map((x) => x.n));
+  return (
+    <div className="mt-3 border-t border-white/60 pt-3">
+      <div className="flex items-end gap-1.5" style={{ height: 34 }}>
+        {months.map((mo) => (
+          <div key={mo.ym} className="flex flex-1 flex-col items-center justify-end gap-1" title={`${mo.ym}: ${mo.n}`}>
+            <span className="text-[10px] font-semibold tabular-nums text-slate-500">{mo.n || ''}</span>
+            <div
+              className={clsx('w-full rounded-sm', mo.n ? 'bg-status-green/70' : 'bg-slate-200')}
+              style={{ height: mo.n ? `${Math.max(4, (mo.n / peak) * 22)}px` : '2px' }}
+            />
+          </div>
+        ))}
+      </div>
+      <div className="mt-1 flex gap-1.5">
+        {months.map((mo) => (
+          <span key={mo.ym} className="flex-1 text-center text-[9px] tabular-nums text-slate-400">
+            {mo.label}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** The live work, split by the stage it is sitting in. */
+function StageSplit({ byStage }) {
+  const labels = { 1: 'Stage 1', 2: 'Stage 2', 3: 'Stage 3' };
+  return (
+    <div className="mt-3 grid grid-cols-3 gap-1.5 border-t border-white/60 pt-3">
+      {[1, 2, 3].map((st) => (
+        <div key={st} className="rounded-md bg-white/50 px-2 py-1.5 text-center">
+          <div className="text-sm font-bold tabular-nums text-slate-700">{byStage[st] ?? 0}</div>
+          <div className="text-[9px] uppercase tracking-wide text-slate-500">{labels[st]}</div>
+        </div>
+      ))}
     </div>
   );
 }
@@ -85,39 +135,34 @@ export default function Dashboard() {
         </p>
       </div>
 
-      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
         <KpiCard
           icon={Activity}
           label="Active Projects"
           value={m.activeProjects}
-          hint={`${m.total} submission${m.total === 1 ? '' : 's'} tracked`}
+          hint={`${m.inProgress} submission${m.inProgress === 1 ? '' : 's'} in progress · ${m.total} tracked`}
           tone="brand"
-        />
+          help="kpiActiveProjects"
+        >
+          <StageSplit byStage={m.byStage} />
+        </KpiCard>
         <KpiCard
           icon={CheckCircle2}
           label="Concluded Submissions"
-          value={m.concluded}
-          share={m.total ? m.concluded / m.total : 0}
-          hint={
-            m.concluded
-              ? `${m.approved} approved · ${m.inProgress} still running`
-              : 'None concluded yet'
-          }
+          value={m.conclusions.thisMonth}
+          hint={`This month · ${m.conclusions.thisYear} this year · ${m.concluded} all time`}
           tone="green"
-        />
-        <KpiCard
-          icon={Gauge}
-          label="Monthly Throughput"
-          value={m.throughput}
-          hint="Concluded per month, since the first"
-          tone="amber"
-        />
+          help="kpiConcluded"
+        >
+          <MonthBars months={m.conclusions.months} />
+        </KpiCard>
         <KpiCard
           icon={AlertTriangle}
           label="Overdue"
           value={m.overdue}
           hint={m.dueSoon ? `${m.dueSoon} due within 7 days` : 'Past statutory deadline'}
           tone={m.overdue ? 'red' : 'brand'}
+          help="kpiOverdue"
         />
       </div>
 
