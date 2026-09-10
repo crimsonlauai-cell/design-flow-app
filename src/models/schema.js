@@ -94,33 +94,32 @@ export const OTHERS_PACKAGE = 'Others';
 // ----- Target dates captured when a Submission is created -------------------
 // These are the PLAN. The actual dates recorded at each stage's completion node
 // are what drive the SLA — target vs actual is the delay signal.
+// A submission has three stages but only TWO things anyone commits to a date
+// for. Everything else is recorded as what actually happened, not measured
+// against a plan nobody agreed to.
+//
+//   1. The Draft Design goes up — this is the design team's own delivery.
+//   2. The authority approves — the end the whole submission exists for.
+//
+// The dates in between (issued to the consultant, submitted to the authority)
+// are still captured at each stage's completion node; they are simply facts,
+// not targets. The statutory deadline is a separate thing again: it is the law's
+// clock, counted from the ACTUAL submission date, and no target can move it.
 export const TARGET_DATES = [
   {
     key: 'targetDraftDate',
-    label: 'Draft Submission Date',
-    hint: 'Target for uploading the Stage 1 draft design.',
+    label: 'Draft Design Date',
+    hint: 'Target for uploading the Stage 1 Draft Design — the design team’s delivery.',
     stage: STAGES.DESIGN,
   },
   {
-    key: 'targetExternalDate',
-    label: 'External Submission Date',
-    hint: 'Target for issuing an agreed version to the consultant — closes Stage 1, opens Stage 2.',
-    stage: STAGES.DESIGN,
-  },
-  {
-    key: 'targetAuthorityDate',
-    label: 'Authority Submission Date',
-    hint: 'Target for formally submitting to the authority — closes Stage 2. The statutory clock starts on the ACTUAL date.',
-    stage: STAGES.SUBMISSION,
+    key: 'targetApprovalDate',
+    label: 'Target Approval Date',
+    hint: 'Target for the authority’s approval. Only an Approval counts — a disapproval or withdrawal does not.',
+    stage: STAGES.AUTHORITY,
   },
 ];
 
-/** The target date that a given stage's completion node is measured against. */
-export const COMPLETION_TARGET_KEY = {
-  [STAGES.DESIGN]: 'targetExternalDate',
-  [STAGES.SUBMISSION]: 'targetAuthorityDate',
-  [STAGES.AUTHORITY]: null, // Stage 3 is governed by the statutory deadline, not a target
-};
 
 // ----- Submission types & SLA ----------------------------------------------
 

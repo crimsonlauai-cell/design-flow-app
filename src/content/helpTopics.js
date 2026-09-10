@@ -85,8 +85,8 @@ export const HELP = {
         '下方提示為未來七日內到期的 submission，以便及早跟進，避免逾期。',
       ],
       [
-        'Only Stage 3 submissions can be overdue in this sense. Stage 1 and Stage 2 have target dates rather than statutory deadlines.',
-        '僅 Stage 3 的 submission 適用此逾期定義；Stage 1 及 Stage 2 只設目標日期，並無法定期限。',
+        'Only Stage 3 submissions can be overdue in this sense. This is the statutory clock, and it is separate from the Target Approval Date, which is a plan rather than a legal limit.',
+        '僅 Stage 3 的 submission 適用此逾期定義。此為法定時限，與 Target Approval Date 並不相同 —— 後者屬內部計劃，並非法定限期。',
       ],
     ],
     warn: [
@@ -334,9 +334,9 @@ export const HELP = {
         '只在委聘外部設計師或顧問時勾選，並填寫其名稱。預設為無。',
       ],
       [
-        'The three target dates',
-        'Draft → External → Authority. They must run in order, or the Create button stays locked.',
-        'Draft → External → Authority，必須依時序排列，否則 Create 按鈕不會啟用。',
+        'The two target dates',
+        'Draft Design Date — when the design team delivers the draft. Target Approval Date — when the authority is expected to approve; **only an Approval meets it**. Everything in between is recorded as it happens, with no target. The approval date cannot come before the draft date.',
+        'Draft Design Date 為設計部交付草稿的日期；Target Approval Date 為預計獲得批准的日期，**只有批准方屬達成**。其餘階段日期只作實際紀錄，不設目標。批准日期不得早於草稿日期。',
       ],
     ],
   },

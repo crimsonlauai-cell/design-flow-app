@@ -152,8 +152,7 @@ function EditSubmissionModal({ open, onClose, pkg, submission, existingNames = [
   const [externalDesignerName, setExternalDesignerName] = useState(submission.externalDesigner || '');
   const [targets, setTargets] = useState({
     targetDraftDate: submission.targetDraftDate || '',
-    targetExternalDate: submission.targetExternalDate || '',
-    targetAuthorityDate: submission.targetAuthorityDate || '',
+    targetApprovalDate: submission.targetApprovalDate || '',
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -163,13 +162,12 @@ function EditSubmissionModal({ open, onClose, pkg, submission, existingNames = [
   const renamed = name !== submission.name;
   const duplicate = renamed && existingNames.includes(name);
   const allDates = TARGET_DATES.every((d) => targets[d.key]);
+  // Only one ordering rule is left: you cannot plan to be approved before the
+  // draft is even out.
   const outOfOrder =
-    (targets.targetDraftDate &&
-      targets.targetExternalDate &&
-      targets.targetExternalDate < targets.targetDraftDate) ||
-    (targets.targetExternalDate &&
-      targets.targetAuthorityDate &&
-      targets.targetAuthorityDate < targets.targetExternalDate);
+    !!targets.targetDraftDate &&
+    !!targets.targetApprovalDate &&
+    targets.targetApprovalDate < targets.targetDraftDate;
 
   const submit = async () => {
     setBusy(true);
@@ -304,8 +302,7 @@ function AddSubmissionModal({ open, onClose, projectId, pkg, existingNames = [],
   const [externalDesignerName, setExternalDesignerName] = useState('');
   const [targets, setTargets] = useState({
     targetDraftDate: '',
-    targetExternalDate: '',
-    targetAuthorityDate: '',
+    targetApprovalDate: '',
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -371,13 +368,12 @@ function AddSubmissionModal({ open, onClose, projectId, pkg, existingNames = [],
   };
 
   // Dates must run in workflow order, otherwise the plan is nonsense.
+  // Only one ordering rule is left: you cannot plan to be approved before the
+  // draft is even out.
   const outOfOrder =
-    (targets.targetDraftDate &&
-      targets.targetExternalDate &&
-      targets.targetExternalDate < targets.targetDraftDate) ||
-    (targets.targetExternalDate &&
-      targets.targetAuthorityDate &&
-      targets.targetAuthorityDate < targets.targetExternalDate);
+    !!targets.targetDraftDate &&
+    !!targets.targetApprovalDate &&
+    targets.targetApprovalDate < targets.targetDraftDate;
 
   const create = async () => {
     setBusy(true);
@@ -527,8 +523,8 @@ function AddSubmissionModal({ open, onClose, projectId, pkg, existingNames = [],
           Target Dates
         </h4>
         <p className="mb-4 text-xs text-slate-500">
-          The plan for this submission. Actual dates are recorded at each stage’s completion node — the gap
-          between the two is the delay signal.
+          The two dates this submission is measured against. Every other date — issued to the consultant,
+          submitted to the authority — is recorded as it happens, with no target attached.
         </p>
         <div className="space-y-3">
           {TARGET_DATES.map((d) => (
@@ -544,8 +540,11 @@ function AddSubmissionModal({ open, onClose, projectId, pkg, existingNames = [],
           ))}
         </div>
         <p className="mt-4 rounded-lg bg-brand-light/60 p-2.5 text-[11px] leading-relaxed text-slate-600">
-          The Approval date is not a target you set — it is calculated as the{' '}
-          <strong>actual</strong> Authority Submission date + {major ? '2 months (Major Amendment)' : '1 month, or 2 months for a 1st Submission / Major Amendment'}.
+          The Target Approval Date is <strong>your plan</strong>, and only an Approval meets it — a
+          disapproval or withdrawal does not. It is not the statutory deadline, which is calculated
+          separately from the <strong>actual</strong> Authority Submission date +{' '}
+          {major ? '2 months (Major Amendment)' : '1 month, or 2 months for a 1st Submission / Major Amendment'},
+          and which no target can move.
         </p>
       </div>
 
@@ -810,11 +809,10 @@ export default function ProjectDetail() {
                             </div>
 
                             {/* Target dates aligned as a set, not run together in prose. */}
-                            <dl className="hidden shrink-0 grid-cols-3 gap-x-5 text-center lg:grid">
+                            <dl className="hidden shrink-0 grid-cols-2 gap-x-5 text-center lg:grid">
                               {[
                                 ['Draft', s.targetDraftDate],
-                                ['External', s.targetExternalDate],
-                                ['Authority', s.targetAuthorityDate],
+                                ['Target Approval', s.targetApprovalDate],
                               ].map(([label, date]) => (
                                 <div key={label}>
                                   <dt className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">

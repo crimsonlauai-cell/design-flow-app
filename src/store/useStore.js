@@ -358,8 +358,7 @@ export const useStore = create((set, get) => ({
       name,
       majorAmendment: patch.majorAmendment ?? current.majorAmendment,
       targetDraftDate: patch.targets?.targetDraftDate ?? current.targetDraftDate,
-      targetExternalDate: patch.targets?.targetExternalDate ?? current.targetExternalDate,
-      targetAuthorityDate: patch.targets?.targetAuthorityDate ?? current.targetAuthorityDate,
+      targetApprovalDate: patch.targets?.targetApprovalDate ?? current.targetApprovalDate,
       externalDesigner: (patch.externalDesigner ?? current.externalDesigner ?? '').trim(),
     };
     await get()._persistPackages(projectId, {
@@ -457,8 +456,7 @@ export const useStore = create((set, get) => ({
       name: name.trim(),
       majorAmendment,
       targetDraftDate: targets.targetDraftDate || '',
-      targetExternalDate: targets.targetExternalDate || '',
-      targetAuthorityDate: targets.targetAuthorityDate || '',
+      targetApprovalDate: targets.targetApprovalDate || '',
       externalDesigner: externalDesigner.trim(), // '' = none (default); optional free-text name otherwise
       createdDate: todayISO(),
     };

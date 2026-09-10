@@ -28,6 +28,7 @@ import {
 import { useStore } from '../store/useStore';
 import { uploadDocument, downloadDocument } from '../lib/upload';
 import { can, ACTIONS, ownsRecord } from '../lib/permissions';
+import { approvalProgress, slipLabel } from '../lib/targets';
 import { computeStatutoryDeadline } from '../lib/sla';
 import { todayISO } from '../lib/dates';
 import { Badge, Button, EmptyState, GlassCard, Input, Select, TextArea } from './ui';
@@ -387,6 +388,7 @@ export default function AuthorityOutcome({ project, pkg, submission, state, onCo
     // approval. See CONTEXT.md — Concluded is not Approved.
     const status = finalRec?.status || null;
     const approved = status === 'Approved';
+    const target = approvalProgress(submission, state);
     // Saving a letter or a stamped drawing set is what makes the record worth
     // (re)generating, so that save is the trigger.
     const recordable = RECORDED_OUTCOMES.includes(status);
@@ -407,6 +409,28 @@ export default function AuthorityOutcome({ project, pkg, submission, state, onCo
             {finalRec && (
               <p className="mt-0.5 text-xs text-slate-500">
                 Recorded by {finalRec.author} on {new Date(finalRec.timestamp).toLocaleString('en-GB')}
+              </p>
+            )}
+            {/* The one target this submission answered to. Shown where the
+                outcome is, because this is the card people actually land on
+                once a submission is finished. */}
+            {target?.target && (
+              <p className="mt-0.5 text-xs text-slate-500">
+                Target approval {target.target}
+                {target.approved ? (
+                  <span
+                    className={
+                      target.slipDays > 0
+                        ? 'font-semibold text-status-red'
+                        : 'font-semibold text-status-green'
+                    }
+                  >
+                    {' · '}
+                    {slipLabel(target.slipDays)}
+                  </span>
+                ) : (
+                  <span className="font-semibold text-status-red">{' · '}not met</span>
+                )}
               </p>
             )}
           </div>

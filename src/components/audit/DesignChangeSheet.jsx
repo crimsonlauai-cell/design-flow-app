@@ -144,7 +144,9 @@ export default function DesignChangeSheet({ project, pkg, submission, pageNo, pa
       pkgType,
       submissionId: sub.id,
       submissionName: sub.name,
-      date: subState.completion?.[2] || sub.targetAuthorityDate || '',
+      // The actual date issued to the authority, or blank. No falling back to a
+      // target — an audit sheet states what happened.
+      date: subState.completion?.[2] || '',
       signatories: names,
     });
     // Sheets saved before the names were derived still hold blanks; fill them.

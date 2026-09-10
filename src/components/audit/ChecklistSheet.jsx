@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Save, Loader2, Copy, ClipboardList, Trash2 } from 'lucide-react';
 import clsx from 'clsx';
-import { useStore } from '../../store/useStore';
+import { useStore, submissionKeyOf } from '../../store/useStore';
 import { can, ACTIONS } from '../../lib/permissions';
 import { ROLES } from '../../models/schema';
 import { CHECKLIST_TEMPLATES } from '../../models/checklistTemplates';
@@ -39,6 +39,7 @@ export default function ChecklistSheet({ project, pkg, submissions = [], initial
   const setAuditDirty = useStore((s) => s.setAuditDirty);
   const setAuditSaveHandler = useStore((s) => s.setAuditSaveHandler);
   const pushNotification = useStore((s) => s.pushNotification);
+  const submissionStates = useStore((st) => st.submissions);
 
   const pkgType = pkg.type;
   const template = CHECKLIST_TEMPLATES[pkgType];
@@ -93,7 +94,11 @@ export default function ChecklistSheet({ project, pkg, submissions = [], initial
       submissionName: sub.name,
       projectName: project.formalName || project.description || '',
       projectId: project.id,
-      issueDate: sub.targetAuthorityDate || '',
+      // The date this package was actually issued to the authority — the Stage 2
+      // completion. It used to read a TARGET date, which quietly printed a plan
+      // onto an audit form as though it were a fact.
+      issueDate:
+        submissionStates[submissionKeyOf(project.id, pkg.id, sub.id)]?.completion?.[2] || '',
       signatories: names,
     });
     // Sheets saved before the names were derived still hold blanks; fill them.

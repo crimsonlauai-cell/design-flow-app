@@ -9,6 +9,7 @@ import RecordActions from './RecordActions';
 import { todayISO } from '../lib/dates';
 import HelpTip from './HelpTip';
 import UploadProgress from './UploadProgress';
+import { draftProgress, slipLabel } from '../lib/targets';
 import { isDirectUploadConfigured } from '../services/storage/driveDirect';
 
 // ---------------------------------------------------------------------------
@@ -247,6 +248,31 @@ function UploadWindow({
  * @param {string} block          'draft' | 'submission' — selects the Drive folder
  *                                and scopes the version counter.
  */
+/**
+ * Target vs. what happened, on the card where the delivery is actually made.
+ * Before anything is up it counts down; after, it states the gap once and stops
+ * changing — a slip is a fact about a past date, not a running total.
+ */
+function DraftTarget({ progress }) {
+  const { target, actual, delivered, slipDays, daysLeft } = progress;
+  if (delivered) {
+    return (
+      <Badge tone={slipDays > 0 ? 'red' : 'green'}>
+        Target {target} · {slipLabel(slipDays)}
+      </Badge>
+    );
+  }
+  if (daysLeft === null) return <Badge tone="slate">Target {target}</Badge>;
+  return (
+    <Badge tone={daysLeft < 0 ? 'red' : daysLeft <= 3 ? 'amber' : 'slate'}>
+      Target {target} ·{' '}
+      {daysLeft < 0
+        ? `${-daysLeft} day${daysLeft === -1 ? '' : 's'} overdue`
+        : `${daysLeft} day${daysLeft === 1 ? '' : 's'} left`}
+    </Badge>
+  );
+}
+
 export default function VersionedUpload({
   project,
   pkg,
@@ -281,6 +307,13 @@ export default function VersionedUpload({
   // (from the persisted counter, or inferred from existing records for legacy
   // state) rather than the current count — deleting a version never lowers it.
   const seqOf = (v) => parseInt(String(v).replace(/^\D+/, ''), 10);
+  // The Draft Design is the one upload with a date promised against it. The
+  // other blocks are recorded, not measured.
+  const draft =
+    block === 'draft' && submission?.targetDraftDate
+      ? draftProgress(submission, { records })
+      : null;
+
   const slots = WINDOWS.map((w) => {
     const mine = versionsOf(records, stage, w.docType, block);
     const counterKey = `${stage}:${w.docType}:${block}`;
@@ -368,7 +401,13 @@ export default function VersionedUpload({
   };
 
   return (
-    <GlassCard title={title} subtitle={subtitle} icon={UploadCloud} help={help}>
+    <GlassCard
+      title={title}
+      subtitle={subtitle}
+      icon={UploadCloud}
+      help={help}
+      actions={draft && <DraftTarget progress={draft} />}
+    >
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {slots.map((slot) => (
           <UploadWindow

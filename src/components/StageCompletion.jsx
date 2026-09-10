@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { Flag, CheckCircle2, Lock } from 'lucide-react';
 import {
   APPROVAL_STATUSES,
-  COMPLETION_TARGET_KEY,
   STAGES,
   STAGE_META,
   createApprovalRecord,
@@ -10,6 +9,7 @@ import {
 } from '../models/schema';
 import { useStore } from '../store/useStore';
 import { can, ACTIONS } from '../lib/permissions';
+import { approvalProgress, slipLabel } from '../lib/targets';
 import { isStageComplete } from '../lib/stageMachine';
 import { todayISO } from '../lib/dates';
 import { Badge, Button, GlassCard, Input, Select, TextArea } from './ui';
@@ -41,15 +41,10 @@ export default function StageCompletion({ project, pkg, submission, stage, state
   const allowed = can(role, ACTIONS.RECORD_COMPLETION, { stage });
   const isApprovalStage = stage === STAGES.AUTHORITY;
 
-  // The plan this stage is measured against (Stage 3 answers to the statutory
-  // deadline instead, so it has no target).
-  const targetKey = COMPLETION_TARGET_KEY[stage];
-  const targetDate = targetKey ? submission?.[targetKey] : null;
-  const actualDate = state?.completion?.[stage];
-  const slipDays =
-    targetDate && actualDate
-      ? Math.round((new Date(actualDate) - new Date(targetDate)) / 86400000)
-      : null;
+  // Only the approval is measured against a target. Stages 1 and 2 close on a
+  // real date that is recorded and left alone — being issued to the consultant
+  // is a fact, not a promise anyone made.
+  const approval = isApprovalStage ? approvalProgress(submission, state) : null;
 
   const completedRecord = (state?.records || []).find(
     (r) => (r.type === 'completion' || r.type === 'approval') && r.stage === stage
@@ -108,17 +103,24 @@ export default function StageCompletion({ project, pkg, submission, stage, state
                 {completedRecord.status ? ` · ${completedRecord.status}` : ''}
               </p>
             )}
-            {targetDate && (
+            {approval?.target && (
               <p className="mt-0.5 text-xs text-slate-500">
-                Target was {targetDate}
-                {slipDays !== null && (
+                Target approval {approval.target}
+                {approval.slipDays !== null && (
                   <span
                     className={
-                      slipDays > 0 ? 'font-semibold text-status-red' : 'font-semibold text-status-green'
+                      approval.slipDays > 0
+                        ? 'font-semibold text-status-red'
+                        : 'font-semibold text-status-green'
                     }
                   >
-                    {' '}
-                    · {slipDays > 0 ? `${slipDays} day(s) late` : slipDays === 0 ? 'on target' : `${Math.abs(slipDays)} day(s) early`}
+                    {' · '}
+                    {slipLabel(approval.slipDays)}
+                  </span>
+                )}
+                {approval.missed && (
+                  <span className="font-semibold text-status-red">
+                    {' · '}not met ({approval.outcome})
                   </span>
                 )}
               </p>
@@ -145,9 +147,17 @@ export default function StageCompletion({ project, pkg, submission, stage, state
         </div>
       ) : (
         <>
-          {targetDate && (
+          {approval?.target && (
             <p className="mb-4 rounded-lg bg-brand-light/60 px-3 py-2 text-xs text-slate-600">
-              Target for this stage: <strong className="text-slate-800">{targetDate}</strong>
+              Target approval: <strong className="text-slate-800">{approval.target}</strong>
+              {approval.daysLeft !== null && (
+                <span className={approval.daysLeft < 0 ? 'font-semibold text-status-red' : ''}>
+                  {' · '}
+                  {approval.daysLeft < 0
+                    ? `${-approval.daysLeft} day${approval.daysLeft === -1 ? '' : 's'} overdue`
+                    : `${approval.daysLeft} day${approval.daysLeft === 1 ? '' : 's'} left`}
+                </span>
+              )}
             </p>
           )}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
