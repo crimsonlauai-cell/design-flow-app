@@ -35,7 +35,10 @@ export default function IncomingMaterials({ project, pkg, submission, stage, rec
   const [otherChannel, setOtherChannel] = useState('');
   const [receivedDate, setReceivedDate] = useState(todayISO());
   const [remark, setRemark] = useState('');
-  const [stagedFile, setStagedFile] = useState(null); // picked, not yet uploaded
+  // Materials arrive in batches from one sender on one day, so several files
+  // share the same provider, channel and date. Each still becomes its own
+  // record — one file, one piece of incoming material.
+  const [stagedFiles, setStagedFiles] = useState([]); // picked, not yet uploaded
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [savedTick, setSavedTick] = useState(false);
@@ -48,42 +51,50 @@ export default function IncomingMaterials({ project, pkg, submission, stage, rec
   const uploadChannelReady = channel !== CHANNEL_OTHERS || otherChannel.trim().length > 0;
 
   const save = async () => {
-    if (!stagedFile) return;
+    if (!stagedFiles.length) return;
     setBusy(true);
     setError('');
     try {
-      const { fileName, fileUrl } = await uploadDocument({
-        file: stagedFile,
-        project,
-        pkg,
-        submission,
-        stage,
-        docType: 'INC',
-        version: 'IN',
-        onProgress: setProgress,
-      });
-      await appendRecord(
-        project.id,
-        pkg.id,
-        submission.id,
-        createIncomingRecord({
-          author: currentUser,
-          role,
-          provider,
-          channel: resolveChannel(channel, otherChannel),
-          fileName,
-          fileUrl,
-          receivedDate,
-          remark: remark.trim(),
-        })
-      );
+      // One at a time, on purpose: Drive takes each file as its own upload, and
+      // a failure part-way should leave the files already saved intact rather
+      // than roll the whole batch back.
+      for (let i = 0; i < stagedFiles.length; i += 1) {
+        const file = stagedFiles[i];
+        // eslint-disable-next-line no-await-in-loop
+        const { fileName, fileUrl } = await uploadDocument({
+          file,
+          project,
+          pkg,
+          submission,
+          stage,
+          docType: 'INC',
+          version: 'IN',
+          onProgress: (p) => setProgress({ ...p, index: i + 1, total: stagedFiles.length }),
+        });
+        // eslint-disable-next-line no-await-in-loop
+        await appendRecord(
+          project.id,
+          pkg.id,
+          submission.id,
+          createIncomingRecord({
+            author: currentUser,
+            role,
+            provider,
+            channel: resolveChannel(channel, otherChannel),
+            fileName,
+            fileUrl,
+            receivedDate,
+            remark: remark.trim(),
+          })
+        );
+      }
       // Materials arrive in batches — same sender, same channel, same day. The
       // choices made for one file are almost always right for the next, so they
       // stay put and only the file-specific parts are cleared. (Received from
       // already behaved this way; the others did not, which was just
       // inconsistent.)
       setRemark('');
-      setStagedFile(null);
+      setStagedFiles([]);
       setProgress(null);
       setSavedTick(true);
       setTimeout(() => setSavedTick(false), 2500);
@@ -153,11 +164,14 @@ export default function IncomingMaterials({ project, pkg, submission, stage, rec
             <input
               ref={inputRef}
               type="file"
+              multiple
               className="hidden"
               onChange={(e) => {
-                const f = e.target.files?.[0];
+                const picked = Array.from(e.target.files || []);
                 e.target.value = '';
-                if (f) setStagedFile(f);
+                // Adds to the queue rather than replacing it, so a second trip
+                // to the file dialog does not silently drop the first batch.
+                if (picked.length) setStagedFiles((prev) => [...prev, ...picked]);
               }}
             />
             <Button
@@ -167,7 +181,7 @@ export default function IncomingMaterials({ project, pkg, submission, stage, rec
               disabled={busy}
               onClick={() => inputRef.current?.click()}
             >
-              {stagedFile ? 'Choose a different file' : 'Choose file'}
+              {stagedFiles.length ? 'Add more files' : 'Choose file(s)'}
             </Button>
           </div>
           <Input
@@ -179,20 +193,26 @@ export default function IncomingMaterials({ project, pkg, submission, stage, rec
           />
 
           {/* Staged, not yet saved — nothing has been written anywhere yet. */}
-          {stagedFile && (
-            <div className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-dashed border-brand/50 bg-brand-light/40 p-3">
-              <div className="min-w-0">
-                <Badge tone="amber">Not saved yet</Badge>
-                <p className="mt-1 truncate text-xs font-medium text-slate-700">{stagedFile.name}</p>
-              </div>
-              <button
-                onClick={() => setStagedFile(null)}
-                disabled={busy}
-                className="shrink-0 rounded p-1 text-slate-500 transition hover:text-status-red disabled:opacity-50"
-                title="Remove staged file"
-              >
-                <X className="h-4 w-4" />
-              </button>
+          {stagedFiles.length > 0 && (
+            <div className="mt-3 rounded-lg border border-dashed border-brand/50 bg-brand-light/40 p-3">
+              <Badge tone="amber">
+                Not saved yet · {stagedFiles.length} file{stagedFiles.length === 1 ? '' : 's'}
+              </Badge>
+              <ul className="mt-2 space-y-1">
+                {stagedFiles.map((f, i) => (
+                  <li key={`${f.name}-${i}`} className="flex items-center justify-between gap-2">
+                    <p className="min-w-0 truncate text-xs font-medium text-slate-700">{f.name}</p>
+                    <button
+                      onClick={() => setStagedFiles((prev) => prev.filter((_, idx) => idx !== i))}
+                      disabled={busy}
+                      className="shrink-0 rounded p-1 text-slate-500 transition hover:text-status-red disabled:opacity-50"
+                      title="Remove staged file"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
 
@@ -209,15 +229,15 @@ export default function IncomingMaterials({ project, pkg, submission, stage, rec
               !error &&
               !savedTick && (
                 <p className="mr-auto text-xs text-slate-500">
-                  {stagedFile
-                    ? 'Staged, not yet saved.'
-                    : 'Choose a file to stage it — nothing is uploaded until you save.'}
+                  {stagedFiles.length
+                    ? `${stagedFiles.length} staged, not yet saved.`
+                    : 'Choose one or more files to stage them — nothing is uploaded until you save.'}
                 </p>
               )
             )}
             <Button
               icon={busy ? Loader2 : Save}
-              disabled={!stagedFile || busy || !uploadChannelReady}
+              disabled={!stagedFiles.length || busy || !uploadChannelReady}
               onClick={save}
             >
               {busy ? 'Saving…' : 'Save'}

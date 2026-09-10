@@ -74,11 +74,12 @@ function AttachButton({ onPick, busy, label = 'Attach' }) {
       <input
         ref={ref}
         type="file"
+        multiple
         className="hidden"
         onChange={(e) => {
-          const f = e.target.files?.[0];
+          const picked = Array.from(e.target.files || []);
           e.target.value = '';
-          if (f) onPick(f);
+          if (picked.length) onPick(picked);
         }}
       />
       <Button
@@ -233,7 +234,7 @@ function ReplyForm({ project, pkg, submission, stage, comment, versionOptions, o
               </option>
             ))}
           </select>
-          <AttachButton onPick={(f) => setFiles((a) => [...a, f])} busy={busy} />
+          <AttachButton onPick={(picked) => setFiles((a) => [...a, ...picked])} busy={busy} />
         </div>
         <Button size="sm" icon={busy ? Loader2 : Save} disabled={!content.trim() || busy} onClick={save}>
           {busy ? 'Saving…' : 'Save Reply'}
@@ -373,7 +374,7 @@ function CommentForm({ project, pkg, submission, stage, sources, versionOptions,
         onChange={(e) => setContent(e.target.value)}
       />
       <div className="mt-3 flex items-center justify-between">
-        <AttachButton onPick={(f) => setFiles((a) => [...a, f])} busy={busy} label="Attach file" />
+        <AttachButton onPick={(picked) => setFiles((a) => [...a, ...picked])} busy={busy} label="Attach file" />
         <Button icon={busy ? Loader2 : Save} disabled={!canSubmit} onClick={save}>
           {busy ? 'Saving…' : 'Save Comment'}
         </Button>
@@ -411,6 +412,7 @@ export default function CommentThread({
   const currentUser = useStore((s) => s.currentUser);
   const updateRecord = useStore((s) => s.updateRecord);
   const flagRecord = useStore((s) => s.flagRecord);
+  const pushNotification = useStore((s) => s.pushNotification);
   const confirm = useStore((s) => s.confirm);
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState(null); // { id, content } — comment or reply
@@ -428,13 +430,26 @@ export default function CommentThread({
 
   // Add/remove individual attachments on an existing comment or reply. Uploads
   // land in the same Drive folder as the record's own attachments.
-  const addAttachment = async (record, file) => {
+  const addAttachment = async (record, picked) => {
     setAttachBusy(record.id);
     try {
       const docType = record.type === RECORD_TYPES.REPLY ? DOC_TYPES.REPLY : DOC_TYPES.COMMENT;
-      const up = await uploadDocument({ file, project, pkg, submission, stage, docType, version: 'ATT' });
+      const added = [];
+      for (const file of picked) {
+        // eslint-disable-next-line no-await-in-loop
+        added.push(await uploadDocument({ file, project, pkg, submission, stage, docType, version: 'ATT' }));
+      }
+      // One write for the batch, not one per file.
       await updateRecord(project.id, pkg.id, submission.id, record.id, {
-        attachments: [...(record.attachments || []), up],
+        attachments: [...(record.attachments || []), ...added],
+      });
+    } catch (e) {
+      // This sits outside the comment forms, so it has no error line of its own.
+      // A notification is better than a failure nobody sees.
+      pushNotification({
+        kind: 'system',
+        title: 'Attachment not saved',
+        body: e?.message || 'The upload failed — nothing was attached.',
       });
     } finally {
       setAttachBusy(null);
@@ -576,7 +591,7 @@ export default function CommentThread({
                   onRemove={(a) => removeAttachment(c, a)}
                 />
                 {ownsRecord(role, currentUser, c) && (
-                  <AttachButton onPick={(f) => addAttachment(c, f)} busy={attachBusy === c.id} label="Add attachment" />
+                  <AttachButton onPick={(picked) => addAttachment(c, picked)} busy={attachBusy === c.id} label="Add attachment" />
                 )}
 
                 {replies.map((r) => (
@@ -622,7 +637,7 @@ export default function CommentThread({
                         onRemove={(a) => removeAttachment(r, a)}
                       />
                       {ownsRecord(role, currentUser, r) && (
-                        <AttachButton onPick={(f) => addAttachment(r, f)} busy={attachBusy === r.id} label="Add attachment" />
+                        <AttachButton onPick={(picked) => addAttachment(r, picked)} busy={attachBusy === r.id} label="Add attachment" />
                       )}
                     </div>
                   </div>

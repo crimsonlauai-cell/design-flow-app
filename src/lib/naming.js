@@ -103,6 +103,23 @@ export function buildFolderPath({ project, pkg, submission, stage, docType, bloc
  * Format: {ProjectNo}_{Package}_{SubType}_{Stage}_{DocType}_{Ver}_{YYYYMMDD-HHmmss}.ext
  * e.g. P4010B_Foundation_1stSub_S1_RPT_D2_20260717-093015.pdf
  */
+// The stamp is only unique to the second, which was fine while a person picked
+// one file at a time. A batch upload sends several within the same second and
+// they came out with identical names — indistinguishable in Drive and in every
+// register that lists them. Names handed out in the same second get -2, -3, …
+let lastStamp = '';
+let stampSeq = 0;
+function uniqueStamp() {
+  const stamp = nowCompact();
+  if (stamp === lastStamp) {
+    stampSeq += 1;
+    return `${stamp}-${stampSeq}`;
+  }
+  lastStamp = stamp;
+  stampSeq = 1;
+  return stamp;
+}
+
 export function buildFileName({ project, pkg, submission, stage, docType, version, originalName }) {
   const ext = (originalName.match(/\.([^.]+)$/) || [, 'pdf'])[1];
   const parts = [
@@ -112,7 +129,7 @@ export function buildFileName({ project, pkg, submission, stage, docType, versio
     `S${STAGE_META[stage]?.id ?? stage}`, // Stage
     docType,
     version || 'v1',
-    nowCompact(), // date + time
+    uniqueStamp(), // date + time, disambiguated within the same second
   ];
   return `${parts.join('_')}.${ext}`;
 }

@@ -20,7 +20,10 @@ const LABEL = {
 
 export default function UploadProgress({ progress, className }) {
   if (!progress) return null;
-  const { phase = 'uploading', pct = 0, attempt = 1 } = progress;
+  const { phase = 'uploading', pct = 0, attempt = 1, index, total } = progress;
+  // With several files staged, "45%" alone is unreadable — it is 45% of which
+  // one? The counter is what tells you the batch is still moving.
+  const counter = total > 1 ? `${index} / ${total}` : null;
   const [en, zh] = LABEL[phase] || LABEL.uploading;
 
   return (
@@ -30,6 +33,9 @@ export default function UploadProgress({ progress, className }) {
         <span className="font-medium">
           {en} · {zh}
         </span>
+        {counter && (
+          <span className="tabular-nums font-semibold text-slate-600">{counter}</span>
+        )}
         {attempt > 1 && (
           <span className="text-amber-700">
             attempt {attempt} · 第 {attempt} 次
