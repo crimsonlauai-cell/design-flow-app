@@ -1,33 +1,20 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Bell, ChevronDown, ShieldCheck, LayoutDashboard, TriangleAlert, Trash2, LogOut } from 'lucide-react';
+import { Bell, ChevronDown, ShieldCheck, LayoutDashboard, TriangleAlert, Trash2, LogOut, Users } from 'lucide-react';
 import { useStore } from '../store/useStore';
 import { ROLES } from '../models/schema';
-import { SELECTABLE_ROLES, loadRoster } from '../lib/identity';
 import { isLocalMode } from '../services/storage';
 import ConfirmHost from '../components/ConfirmHost';
 import logo from '../../Resource/Company Logo/logo.jpg';
 import HelpTip from '../components/HelpTip';
 
-// Who you are, and what role you are exercising.
-//
-// It no longer offers a fixed cast of people: testers register themselves (see
-// IdentityGate), so this shows YOUR identity, lets you change your own role,
-// and lists everyone else who has joined — useful for checking that you cannot
-// touch their records, which is the whole point of having separate names.
+// Displays the account and role assigned by a System Administrator.
 function RoleSwitcher() {
   const role = useStore((s) => s.role);
   const currentUser = useStore((s) => s.currentUser);
-  const setRole = useStore((s) => s.setRole);
+  const username = useStore((s) => s.username);
   const signOut = useStore((s) => s.signOut);
   const [open, setOpen] = useState(false);
-  const [roster, setRoster] = useState([]);
-
-  useEffect(() => {
-    if (open) loadRoster().then(setRoster).catch(() => setRoster([]));
-  }, [open]);
-
-  const others = roster.filter((u) => u.name !== currentUser);
 
   return (
     <div className="relative">
@@ -51,39 +38,12 @@ function RoleSwitcher() {
             Signed in as / 目前身份
           </p>
           <p className="px-3 pb-2 text-sm font-semibold text-slate-800">{currentUser}</p>
+          <p className="px-3 pb-2 text-xs text-slate-500">{username}</p>
 
           <p className="border-t border-white/60 px-3 pb-1 pt-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-            My role / 我的角色
+            Account role / 帳戶角色
           </p>
-          {SELECTABLE_ROLES.concat(ROLES.ADMIN).map((r) => (
-            <button
-              key={r}
-              onClick={() => {
-                setRole(r);
-                setOpen(false);
-              }}
-              className={`w-full rounded-lg px-3 py-1.5 text-left text-sm transition ${
-                r === role ? 'bg-brand text-white' : 'text-slate-700 hover:bg-brand-light'
-              }`}
-            >
-              {r}
-            </button>
-          ))}
-
-          {others.length > 0 && (
-            <>
-              <p className="border-t border-white/60 px-3 pb-1 pt-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                Also testing / 其他測試者
-              </p>
-              <div className="max-h-40 overflow-y-auto px-3 pb-1">
-                {others.map((u) => (
-                  <p key={u.name} className="py-0.5 text-xs text-slate-600">
-                    {u.name} <span className="text-slate-400">· {u.role}</span>
-                  </p>
-                ))}
-              </div>
-            </>
-          )}
+          <p className="px-3 pb-2 text-sm font-medium text-slate-700">{role}</p>
 
           <button
             onClick={signOut}
@@ -178,13 +138,22 @@ export default function MainLayout({ children }) {
               Dashboard
             </Link>
             {isAdmin && (
-              <Link
-                to="/cleanup"
-                className="flex items-center gap-1.5 rounded-full px-3 py-2 text-sm font-medium text-slate-600 hover:bg-white/70"
-              >
-                <Trash2 className="h-4 w-4" />
-                Cleanup
-              </Link>
+              <>
+                <Link
+                  to="/admin/users"
+                  className="flex items-center gap-1.5 rounded-full px-3 py-2 text-sm font-medium text-slate-600 hover:bg-white/70"
+                >
+                  <Users className="h-4 w-4" />
+                  User accounts
+                </Link>
+                <Link
+                  to="/cleanup"
+                  className="flex items-center gap-1.5 rounded-full px-3 py-2 text-sm font-medium text-slate-600 hover:bg-white/70"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  Cleanup
+                </Link>
+              </>
             )}
           </nav>
 

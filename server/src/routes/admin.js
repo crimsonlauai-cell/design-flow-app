@@ -1,8 +1,11 @@
 import { Router } from 'express';
 import { HttpError } from '../http.js';
 import { ADMIN, ROLES, REVIEWER_DEPARTMENTS } from '../roles.js';
+import { hashPassword, validatePassword } from '../passwords.js';
 
 const STATUSES = ['active', 'disabled'];
+const USERNAME_RE = /^[a-z0-9._-]{3,255}$/;
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 const toUser = (u) => ({
   id: u.id,
@@ -24,6 +27,43 @@ export function adminRoutes({ db, auth }) {
   r.get('/users', async (req, res) => {
     const rows = await db.query(`SELECT ${COLS} FROM users ORDER BY status, display_name`);
     res.json({ users: rows.map(toUser) });
+  });
+
+  r.post('/users', async (req, res) => {
+    const { username, displayName, password, role } = req.body || {};
+    const normalizedUsername = typeof username === 'string' ? username.trim().toLowerCase() : '';
+    const cleanName = typeof displayName === 'string' ? displayName.trim() : '';
+    if (!USERNAME_RE.test(normalizedUsername) || !EMAIL_RE.test(normalizedUsername)) {
+      throw new HttpError(400, 'Username must be a valid email address.');
+    }
+    if (cleanName.length < 2 || cleanName.length > 120) {
+      throw new HttpError(400, 'Display name must be between 2 and 120 characters.');
+    }
+    if (!validatePassword(password)) throw new HttpError(400, 'Password must be between 12 and 128 characters.');
+    if (role !== undefined && !ROLES.includes(role)) {
+      throw new HttpError(400, `role must be one of: ${ROLES.join(', ')}.`);
+    }
+
+    const passwordHash = await hashPassword(password);
+    try {
+      const userId = await db.tx(async (t) => {
+        const result = await t.query(
+          `INSERT INTO users (username, email, display_name, password_hash, role, status)
+           VALUES (?, ?, ?, ?, ?, 'active')`,
+          [normalizedUsername, normalizedUsername, cleanName, passwordHash, role || 'Design Team']
+        );
+        await t.query(
+          'INSERT INTO role_assignments (user_id, granted_by, role, note) VALUES (?, ?, ?, ?)',
+          [result.insertId, req.user.id, role || 'Design Team', 'account created']
+        );
+        return result.insertId;
+      });
+      const user = await db.one(`SELECT ${COLS} FROM users WHERE id = ?`, [userId]);
+      res.status(201).json({ user: toUser(user) });
+    } catch (error) {
+      if (error.code === 'ER_DUP_ENTRY') throw new HttpError(409, 'An account with that username already exists.');
+      throw error;
+    }
   });
 
   // Every role change is appended to role_assignments with who made it; users.role

@@ -1,11 +1,20 @@
 import { createHash } from 'node:crypto';
-import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { createRemoteJWKSet, jwtVerify, SignJWT } from 'jose';
 import { HttpError } from './http.js';
 import { ADMIN } from './roles.js';
+import { hashPassword, verifyPassword } from './passwords.js';
 
-const USER_SQL = `SELECT id, m365_oid, email, display_name, role, reviewer_dept, status, last_login_at
+const USER_SQL = `SELECT id, m365_oid, email, username, password_hash, display_name, role, reviewer_dept, status, last_login_at
                     FROM users WHERE m365_oid = ?`;
 const STALE_MS = 5 * 60 * 1000;
+const localUser = (user) => ({
+  id: user.id,
+  username: user.username,
+  email: user.email,
+  displayName: user.display_name,
+  role: user.role,
+  reviewerDept: user.reviewer_dept,
+});
 
 // A stable uuid-shaped id for dev-mode users, so the same email is the same row.
 const devOid = (email) => {
@@ -31,6 +40,33 @@ export function createAuth({ config, db, jwks: injected }) {
         email,
         name: String(req.get('x-dev-name') || email).trim(),
       };
+    }
+
+    if (config.authMode === 'password') {
+      const header = req.get('authorization') || '';
+      const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+      if (!token) throw new HttpError(401, 'Sign in with your username and password first.');
+      let payload;
+      try {
+        ({ payload } = await jwtVerify(token, new TextEncoder().encode(config.tokenSecret), {
+          issuer: 'design-flow-api',
+          audience: 'design-flow',
+        }));
+      } catch {
+        throw new HttpError(401, 'Your sign-in is invalid or has expired. Sign in again.');
+      }
+      if (!payload.sub || !/^\d+$/.test(payload.sub)) {
+        throw new HttpError(401, 'Your sign-in is invalid or has expired. Sign in again.');
+      }
+      const user = await db.one(
+        `SELECT id, username, email, display_name, role, reviewer_dept, status, last_login_at
+           FROM users WHERE id = ?`,
+        [payload.sub]
+      );
+      if (!user || user.status !== 'active') {
+        throw new HttpError(401, 'This account is unavailable. Sign in again or contact an administrator.');
+      }
+      return { account: user };
     }
 
     const header = req.get('authorization') || '';
@@ -110,15 +146,10 @@ export function createAuth({ config, db, jwks: injected }) {
 
   async function authenticate(req, res, next) {
     try {
-      const user = await ensureUser(await identityFromRequest(req));
+      const identity = await identityFromRequest(req);
+      const user = identity.account || await ensureUser(identity);
       if (user.status !== 'active') throw new HttpError(403, 'This account has been disabled. Ask an administrator.');
-      req.user = {
-        id: user.id,
-        email: user.email,
-        displayName: user.display_name,
-        role: user.role,
-        reviewerDept: user.reviewer_dept,
-      };
+      req.user = localUser(user);
       next();
     } catch (e) {
       next(e);
@@ -128,5 +159,70 @@ export function createAuth({ config, db, jwks: injected }) {
   const requireRole = (...roles) => (req, res, next) =>
     roles.includes(req.user?.role) ? next() : next(new HttpError(403, 'You do not have permission to do that.'));
 
-  return { authenticate, requireRole };
+  async function login({ username, password }) {
+    if (config.authMode !== 'password') throw new HttpError(404, 'Username and password sign-in is not enabled.');
+    const normalizedUsername =
+      typeof username === 'string' && username.length <= 255 ? username.trim().toLowerCase() : '';
+    const user = normalizedUsername
+      ? await db.one(
+          `SELECT id, username, email, password_hash, display_name, role, reviewer_dept, status
+             FROM users WHERE username = ?`,
+          [normalizedUsername]
+        )
+      : null;
+    const candidatePassword =
+      typeof password === 'string' && password.length <= 128 ? password : '';
+    const valid = await verifyPassword(candidatePassword, user?.password_hash);
+    if (!user || !valid || user.status !== 'active') {
+      throw new HttpError(401, 'Invalid username or password.');
+    }
+    await db.query('UPDATE users SET last_login_at = NOW(3) WHERE id = ?', [user.id]);
+    const token = await new SignJWT({})
+      .setProtectedHeader({ alg: 'HS256' })
+      .setSubject(String(user.id))
+      .setIssuer('design-flow-api')
+      .setAudience('design-flow')
+      .setIssuedAt()
+      .setExpirationTime('8h')
+      .sign(new TextEncoder().encode(config.tokenSecret));
+    return { token, user: localUser(user) };
+  }
+
+  async function createInitialAdmin() {
+    if (config.authMode !== 'password') return;
+    const activeAdmin = await db.one(
+      "SELECT id FROM users WHERE role = ? AND status = 'active' LIMIT 1",
+      [ADMIN]
+    );
+    if (activeAdmin) return;
+    if (!config.bootstrapAdminUsername || !config.bootstrapAdminPassword) {
+      throw new Error('No active System Admin exists. Set BOOTSTRAP_ADMIN_USERNAME and BOOTSTRAP_ADMIN_PASSWORD in the root .env to create one.');
+    }
+    const existing = await db.one('SELECT id FROM users WHERE username = ?', [config.bootstrapAdminUsername]);
+    if (existing) {
+      throw new Error('The bootstrap username already exists but no active System Admin exists. Enable/promote an admin account or choose a different bootstrap username.');
+    }
+
+    const passwordHash = await hashPassword(config.bootstrapAdminPassword);
+    await db.tx(async (t) => {
+      const result = await t.query(
+        `INSERT INTO users (username, email, display_name, role, status, password_hash, last_login_at)
+         VALUES (?, ?, ?, ?, 'active', ?, NOW(3))`,
+        [
+          config.bootstrapAdminUsername,
+          config.bootstrapAdminUsername,
+          config.bootstrapAdminDisplayName,
+          ADMIN,
+          passwordHash,
+        ]
+      );
+      await t.query(
+        "INSERT INTO role_assignments (user_id, granted_by, role, note) VALUES (?, ?, ?, 'initial password-auth bootstrap')",
+        [result.insertId, result.insertId, ADMIN]
+      );
+    });
+    console.log(`Created the initial System Admin account "${config.bootstrapAdminUsername}". Remove bootstrap credentials from the root .env.`);
+  }
+
+  return { authenticate, requireRole, login, createInitialAdmin };
 }

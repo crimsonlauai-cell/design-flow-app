@@ -71,6 +71,11 @@ after(async () => {
 test('config refuses dev auth in production', () => {
   assert.throws(() => loadConfig({ NODE_ENV: 'production', AUTH_MODE: 'dev' }), /not allowed/);
   assert.throws(() => loadConfig({ AUTH_MODE: 'm365' }), /M365_TENANT_ID/);
+  assert.throws(() => loadConfig({ AUTH_MODE: 'password' }), /AUTH_TOKEN_SECRET/);
+  assert.equal(
+    loadConfig({ AUTH_MODE: 'password', AUTH_TOKEN_SECRET: 'x'.repeat(32) }).authMode,
+    'password'
+  );
 });
 
 test('health is open; everything else needs a sign-in', { skip }, async () => {

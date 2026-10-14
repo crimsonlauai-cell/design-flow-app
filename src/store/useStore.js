@@ -1,7 +1,8 @@
 import { create } from 'zustand';
 import { ROLES, OTHERS_PACKAGE } from '../models/schema';
 import { getStorage } from '../services/storage';
-import { readIdentity, writeIdentity, clearIdentity, joinRoster } from '../lib/identity';
+import { readIdentity, writeIdentity, clearIdentity } from '../lib/identity';
+import { clearToken, writeToken } from '../lib/api';
 import { todayISO } from '../lib/dates';
 
 // ---------------------------------------------------------------------------
@@ -67,23 +68,49 @@ const stored = readIdentity();
 
 export const useStore = create((set, get) => ({
   // ----- Session ----------------------------------------------------------
-  // Nobody is signed in until they say who they are (see IdentityGate). The old
-  // hardcoded name made every tester the same person, which left ownership —
-  // "you may only edit your own records" — impossible to exercise.
+  // Account identity and role come from the authenticated API account.
   role: stored?.role || ROLES.DESIGN,
   currentUser: stored?.name || '',
+  userId: stored?.id || null,
+  username: stored?.username || '',
   signedIn: !!stored?.name,
-  setRole: (role) => {
-    set({ role });
-    const id = { name: get().currentUser, role };
-    writeIdentity(id);
-    joinRoster(id).catch(() => {});
-  },
   setUser: (currentUser) => set({ currentUser }),
-  signIn: ({ name, role }) => set({ currentUser: name, role, signedIn: true }),
+  signIn: ({ token, user }) => {
+    const identity = {
+      id: user.id,
+      username: user.username,
+      name: user.displayName,
+      role: user.role,
+    };
+    writeIdentity(identity);
+    writeToken(token);
+    set({
+      currentUser: identity.name,
+      role: identity.role,
+      userId: identity.id,
+      username: identity.username,
+      signedIn: true,
+    });
+  },
+  refreshUser: (user) => {
+    const identity = {
+      id: user.id,
+      username: user.username,
+      name: user.displayName,
+      role: user.role,
+    };
+    writeIdentity(identity);
+    set({
+      currentUser: identity.name,
+      role: identity.role,
+      userId: identity.id,
+      username: identity.username,
+    });
+  },
   signOut: () => {
+    clearToken();
     clearIdentity();
-    set({ currentUser: '', signedIn: false });
+    set({ currentUser: '', role: ROLES.DESIGN, userId: null, username: '', signedIn: false });
   },
 
   // ----- Notifications (in-app bell) --------------------------------------

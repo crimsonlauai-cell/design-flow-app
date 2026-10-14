@@ -19,12 +19,14 @@ DROP TABLE IF EXISTS design_change_verification, design_change_rows, design_chan
   role_assignments, users;
 SET FOREIGN_KEY_CHECKS = 1;
 
--- ===================== ACCESS CONTROL (Microsoft 365 / Entra ID) ==============
+-- ===================== ACCESS CONTROL =========================================
 
 CREATE TABLE users (
   id             BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  m365_oid       CHAR(36)     NOT NULL COMMENT 'Entra ID object id (oid claim) — immutable identity',
-  tenant_id      CHAR(36)     NOT NULL COMMENT 'Entra ID tenant (tid claim)',
+  m365_oid       CHAR(36)     NULL COMMENT 'Entra ID object id (oid claim) — immutable identity',
+  tenant_id      CHAR(36)     NULL COMMENT 'Entra ID tenant (tid claim)',
+  username       VARCHAR(255) NULL COMMENT 'local account username; currently the login email',
+  password_hash  VARCHAR(255) NULL COMMENT 'scrypt hash; never store plaintext passwords',
   email          VARCHAR(255) NOT NULL,
   display_name   VARCHAR(120) NOT NULL,
   role           ENUM('Management','Design Team','Internal Reviewer','System Admin')
@@ -36,6 +38,7 @@ CREATE TABLE users (
   last_login_at  DATETIME(3)  NULL,
   PRIMARY KEY (id),
   UNIQUE KEY uq_users_oid (m365_oid),
+  UNIQUE KEY uq_users_username (username),
   KEY ix_users_email (email),
   CONSTRAINT ck_users_reviewer_dept CHECK (reviewer_dept IS NULL OR role = 'Internal Reviewer')
 ) ENGINE=InnoDB;

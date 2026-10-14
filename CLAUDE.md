@@ -30,6 +30,23 @@ Setup: copy `.env.template` to `.env` and fill in the two values.
 - **Vite HMR silently keeps the old module when a mid-edit reload fails.** If a change
   "isn't showing", hard-reload before debugging.
 
+## Daily update log
+
+- After completing a code or configuration change, record its user-visible purpose,
+  notable implementation changes, and validation results in
+  `docs/updatelog/YYYY-MM-DD.md`, using the local calendar date.
+- Keep one Markdown file per day. Append that day's new work instead of replacing
+  earlier entries; include key paths and deployment/migration notes when relevant.
+- Never copy credentials, tokens, or other secrets into an update log.
+
+## Database initialization
+
+- From the repository root, `npm run db:init` applies pending safe database migrations
+  using the backend `DB_*` settings in `.env`; it is safe to rerun.
+- This updates an existing Design Flow schema and preserves records. It does not
+  initialize an empty database: `db/schema.sql` drops and recreates tables, so never
+  run that file against a database containing data.
+
 Deeper project memory lives in `~/.claude/projects/C--Users-user-Desktop-AI-Vibe-Code-Project-Design-Flow/memory/`.
 
 ## Agent skills

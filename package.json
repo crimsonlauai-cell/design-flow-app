@@ -5,6 +5,7 @@
   "type": "module",
   "description": "Engineering Submission Lifecycle & SLA Management Platform",
   "scripts": {
+    "db:init": "node server/scripts/db-init.js",
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",

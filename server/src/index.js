@@ -6,6 +6,13 @@ const config = loadConfig();
 const db = createDb(config.db);
 const app = createApp({ config, db });
 
+try {
+  await app.locals.initialize();
+} catch (error) {
+  await db.close();
+  throw error;
+}
+
 const server = app.listen(config.port, () => {
   console.log(`Design Flow API on :${config.port} (auth: ${config.authMode}, env: ${config.nodeEnv})`);
 });
