@@ -54,3 +54,38 @@ test('password migration refuses to modify a database without the baseline users
   };
   await assert.rejects(applyPasswordAuthMigration(connection), /users table does not exist/);
 });
+
+import { applyProjectSitesMigration } from '../scripts/db-init.js';
+
+function projectsConnection({ columns, indexes = [] }) {
+  const calls = [];
+  return {
+    calls,
+    async query(sql) {
+      calls.push(sql);
+      if (sql.startsWith('SHOW TABLES')) return [[{ table: 'projects' }]];
+      if (sql === 'SHOW COLUMNS FROM projects') return [columns.map((Field) => ({ Field }))];
+      if (sql === 'SHOW INDEX FROM projects') return [indexes];
+      return [[]];
+    },
+  };
+}
+
+test('project_sites migration adds the missing columns in one ALTER, then the index', async () => {
+  const c = projectsConnection({ columns: ['id', 'project_no', 'name', 'client', 'site', 'created_at'] });
+  await applyProjectSitesMigration(c);
+  const alter = c.calls.find((sql) => sql.startsWith('ALTER TABLE projects ADD COLUMN'));
+  for (const field of ['site_ename', 'site_status', 'belongs_to', 'is_show', 'profile']) assert.ok(alter.includes(`ADD COLUMN ${field} `), field);
+  assert.ok(c.calls.some((sql) => sql.includes('MODIFY name VARCHAR(200) NOT NULL')));
+  assert.ok(c.calls.includes('ALTER TABLE projects ADD KEY ix_projects_visibility (is_show, site_status)'));
+});
+
+test('project_sites migration leaves existing columns and index alone', async () => {
+  const c = projectsConnection({
+    columns: ['id', 'project_no', 'name', 'site_ename', 'site_status', 'belongs_to', 'is_show', 'profile'],
+    indexes: [{ Key_name: 'ix_projects_visibility' }],
+  });
+  await applyProjectSitesMigration(c);
+  assert.equal(c.calls.filter((sql) => sql.includes('ADD COLUMN')).length, 0);
+  assert.equal(c.calls.filter((sql) => sql.includes('ADD KEY')).length, 0);
+});

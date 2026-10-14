@@ -61,14 +61,19 @@ CREATE TABLE role_assignments (
 CREATE TABLE projects (
   id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   project_no  VARCHAR(40)  NOT NULL COMMENT 'e.g. P4013 — the id the app uses today (mockProjects.js)',
-  name        VARCHAR(200) NOT NULL,
+  name        VARCHAR(200) NOT NULL COMMENT 'Chinese site name (site_cname); the English name when the feed has none',
+  site_ename  VARCHAR(255) NULL COMMENT 'English site name (site_ename in the project_sites feed)',
+  site_status VARCHAR(30)  NULL COMMENT 'In Progress / Completed / Field Completed / Unknown / Terminate',
+  belongs_to  VARCHAR(40)  NULL COMMENT 'business unit the site belongs to, e.g. Foundation, DrillingProject',
+  is_show     TINYINT(1)   NOT NULL DEFAULT 0 COMMENT '1 = listed in the app, 0 = hidden',
   short_name  VARCHAR(80)  NULL,
   client      VARCHAR(200) NULL,
   status      VARCHAR(30)  NULL COMMENT 'Active / Completed …',
-  profile     JSON NULL COMMENT 'the rest of the project profile (30+ fields: persons-in-charge, site, dates …). Cache of the future CMP feed.',
+  profile     JSON NULL COMMENT 'every other project_sites column (address, dates, coordinates, parties, persons in charge …)',
   created_at  DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   PRIMARY KEY (id),
-  UNIQUE KEY uq_projects_no (project_no)
+  UNIQUE KEY uq_projects_no (project_no),
+  KEY ix_projects_visibility (is_show, site_status)
 ) ENGINE=InnoDB;
 
 CREATE TABLE packages (

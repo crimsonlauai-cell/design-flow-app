@@ -6,6 +6,7 @@
   "description": "Engineering Submission Lifecycle & SLA Management Platform",
   "scripts": {
     "db:init": "node server/scripts/db-init.js",
+    "db:import-sites": "node server/scripts/import-project-sites.js",
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",

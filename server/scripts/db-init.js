@@ -4,7 +4,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 dotenv.config({ path: fileURLToPath(new URL('../../.env', import.meta.url)) });
 
-const MIGRATION = '20261014_password_auth';
 
 export async function applyPasswordAuthMigration(connection) {
   const [tables] = await connection.query('SHOW TABLES LIKE ?', ['users']);
@@ -50,6 +49,43 @@ export async function applyPasswordAuthMigration(connection) {
   }
 }
 
+// project_sites feed: extra columns on projects (English name, status, owning
+// business unit, visibility). `profile` holds every other column of the feed so
+// the import loses nothing. Idempotent — safe on databases that already have some.
+export async function applyProjectSitesMigration(connection) {
+  const [tables] = await connection.query('SHOW TABLES LIKE ?', ['projects']);
+  if (tables.length === 0) {
+    throw new Error('The projects table does not exist. Initialize a new, empty database with db/schema.sql first.');
+  }
+
+  const [columns] = await connection.query('SHOW COLUMNS FROM projects');
+  const have = new Set(columns.map((column) => column.Field));
+  const additions = [
+    ['site_ename', "ADD COLUMN site_ename VARCHAR(255) NULL COMMENT 'English site name (site_ename in the project_sites feed)' AFTER name"],
+    ['site_status', "ADD COLUMN site_status VARCHAR(30) NULL COMMENT 'In Progress / Completed / Field Completed / Unknown / Terminate' AFTER site_ename"],
+    ['belongs_to', "ADD COLUMN belongs_to VARCHAR(40) NULL COMMENT 'business unit the site belongs to, e.g. Foundation, DrillingProject' AFTER site_status"],
+    ['is_show', "ADD COLUMN is_show TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1 = listed in the app, 0 = hidden' AFTER belongs_to"],
+    ['profile', "ADD COLUMN profile JSON NULL COMMENT 'every other project_sites column (address, dates, coordinates, parties, persons in charge …)'"],
+  ]
+    .filter(([field]) => !have.has(field))
+    .map(([, ddl]) => ddl);
+  if (additions.length) await connection.query(`ALTER TABLE projects ${additions.join(', ')}`);
+
+  await connection.query(
+    "ALTER TABLE projects MODIFY name VARCHAR(200) NOT NULL COMMENT 'Chinese site name (site_cname); the English name when the feed has none'"
+  );
+
+  const [indexes] = await connection.query('SHOW INDEX FROM projects');
+  if (!indexes.some((index) => index.Key_name === 'ix_projects_visibility')) {
+    await connection.query('ALTER TABLE projects ADD KEY ix_projects_visibility (is_show, site_status)');
+  }
+}
+
+const MIGRATIONS = [
+  { version: '20261014_password_auth', apply: applyPasswordAuthMigration },
+  { version: '20261015_project_sites', apply: applyProjectSitesMigration },
+];
+
 export async function main() {
   const db = {
     host: process.env.DB_HOST || '127.0.0.1',
@@ -76,15 +112,20 @@ export async function main() {
         applied_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
       ) ENGINE=InnoDB`
     );
-    const [applied] = await connection.query('SELECT version FROM schema_migrations WHERE version = ?', [MIGRATION]);
-    if (applied.length) {
-      console.log(`Database ${db.database} is already up to date (${MIGRATION}).`);
-      return;
+    let appliedCount = 0;
+    for (const migration of MIGRATIONS) {
+      const [applied] = await connection.query('SELECT version FROM schema_migrations WHERE version = ?', [
+        migration.version,
+      ]);
+      if (applied.length) continue;
+      await migration.apply(connection);
+      await connection.query('INSERT INTO schema_migrations (version) VALUES (?)', [migration.version]);
+      console.log(`Applied ${migration.version} to database ${db.database}. Existing records were preserved.`);
+      appliedCount += 1;
     }
-
-    await applyPasswordAuthMigration(connection);
-    await connection.query('INSERT INTO schema_migrations (version) VALUES (?)', [MIGRATION]);
-    console.log(`Applied ${MIGRATION} to database ${db.database}. Existing records were preserved.`);
+    if (!appliedCount) {
+      console.log(`Database ${db.database} is already up to date (${MIGRATIONS.at(-1).version}).`);
+    }
   } catch (error) {
     if (error.code === 'ER_BAD_DB_ERROR') {
       throw new Error(`Database "${db.database}" does not exist. Create it and install the baseline schema before running db:init.`);

@@ -4,6 +4,7 @@ import { getStorage } from '../services/storage';
 import { readIdentity, writeIdentity, clearIdentity } from '../lib/identity';
 import { clearToken, writeToken } from '../lib/api';
 import { todayISO } from '../lib/dates';
+import { fetchProjects, fetchProject, DASHBOARD_FILTER } from '../lib/projects';
 
 // ---------------------------------------------------------------------------
 // Global store. Holds the current session (role), the in-app notification
@@ -177,6 +178,27 @@ export const useStore = create((set, get) => ({
   // package and submission in the project — which is exactly how a Foundation
   // package and its submission were lost during testing on 2026-08-05.
   packagesLoaded: {},
+
+  // ----- Projects (read from the API) ---------------------------------------
+  // projectsById caches every project seen; dashboardProjectIds is the ordered
+  // list the Management Dashboard shows (null until its first load finishes).
+  projectsById: {},
+  dashboardProjectIds: null,
+
+  async loadDashboardProjects() {
+    const list = await fetchProjects(DASHBOARD_FILTER);
+    set((st) => ({
+      projectsById: { ...st.projectsById, ...Object.fromEntries(list.map((p) => [p.id, p])) },
+      dashboardProjectIds: list.map((p) => p.id),
+    }));
+    return list;
+  },
+
+  async loadProject(projectId) {
+    const project = await fetchProject(projectId);
+    if (project) set((st) => ({ projectsById: { ...st.projectsById, [project.id]: project } }));
+    return project;
+  },
 
   async loadPackages(projectId) {
     let doc;

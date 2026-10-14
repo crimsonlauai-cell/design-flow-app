@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams, Link, useSearchParams } from 'react-router-dom';
-import { ChevronRight, FileCheck2, AlertCircle, FileText, ClipboardList, Send, Printer } from 'lucide-react';
+import { ChevronRight, FileCheck2, FileText, ClipboardList, Send, Printer } from 'lucide-react';
 import clsx from 'clsx';
-import { getProjectById } from '../data/mockProjects';
+import { useProject } from '../lib/useProject';
+import { ProjectLoading, ProjectUnavailable } from '../components/ProjectGate';
 import { useStore } from '../store/useStore';
 import { GlassCard, EmptyState, Button } from '../components/ui';
 import AuditCover from '../components/audit/AuditCover';
@@ -30,7 +31,7 @@ const AUDIT_DOCS = [
 
 export default function AuditView() {
   const { projectId } = useParams();
-  const project = getProjectById(projectId);
+  const { project, loading: projectLoading, error: projectError } = useProject(projectId);
   const confirm = useStore((s) => s.confirm);
   const loadPackages = useStore((s) => s.loadPackages);
   const packagesDoc = useStore((s) => s.projectPackages[projectId]);
@@ -103,17 +104,8 @@ export default function AuditView() {
     // Cancel: stay put
   };
 
-  if (!project) {
-    return (
-      <div className="py-20 text-center">
-        <AlertCircle className="mx-auto mb-4 h-12 w-12 text-slate-300" />
-        <h2 className="text-xl font-bold text-slate-700">Project Not Found</h2>
-        <Link to="/" className="mt-2 inline-block text-brand hover:underline">
-          Return to Dashboard
-        </Link>
-      </div>
-    );
-  }
+  if (projectLoading) return <ProjectLoading />;
+  if (!project) return <ProjectUnavailable error={projectError} />;
 
   const doc = AUDIT_DOCS.find((d) => d.key === selected);
 

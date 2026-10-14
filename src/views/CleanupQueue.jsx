@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Trash2, RotateCcw, Download, ShieldAlert, Loader2, ExternalLink } from 'lucide-react';
-import { mockProjects } from '../data/mockProjects';
+import { fetchProjects } from '../lib/projects';
 import { useStore, submissionKeyOf } from '../store/useStore';
 import { ROLES } from '../models/schema';
 import { downloadDocument } from '../lib/upload';
@@ -41,6 +41,7 @@ export default function CleanupQueue() {
   const confirm = useStore((s) => s.confirm);
 
   const [scanning, setScanning] = useState(false);
+  const [projects, setProjects] = useState([]);
 
   const isAdmin = role === ROLES.ADMIN;
 
@@ -49,7 +50,11 @@ export default function CleanupQueue() {
   const scan = async () => {
     setScanning(true);
     try {
-      for (const project of mockProjects) {
+      // Every project marked to show, whatever its status: a completed project
+      // can still hold files awaiting cleanup.
+      const list = await fetchProjects({ show: 1 });
+      setProjects(list);
+      for (const project of list) {
         const doc = await loadPackages(project.id);
         const subsByPkg = doc?.submissions || {};
         for (const packageId of Object.keys(subsByPkg)) {
@@ -72,7 +77,7 @@ export default function CleanupQueue() {
   // a human label for the project / package / submission.
   const flagged = useMemo(() => {
     const rows = [];
-    for (const project of mockProjects) {
+    for (const project of projects) {
       const doc = projectPackages[project.id] || {};
       const subsByPkg = doc.submissions || {};
       const retiredByPkg = doc.retired || {};
@@ -104,7 +109,7 @@ export default function CleanupQueue() {
       }
     }
     return rows.sort((a, b) => +new Date(b.record.flaggedAt || 0) - +new Date(a.record.flaggedAt || 0));
-  }, [submissions, projectPackages]);
+  }, [projects, submissions, projectPackages]);
 
   if (!isAdmin) {
     return (

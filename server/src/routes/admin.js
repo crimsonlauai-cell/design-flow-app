@@ -19,6 +19,23 @@ const toUser = (u) => ({
 
 const COLS = 'id, email, display_name, role, reviewer_dept, status, created_at, last_login_at';
 
+const PROJECT_COLS = 'project_no, name, site_ename, site_status, belongs_to, is_show';
+const toProjectSummary = (p) => ({
+  id: p.project_no,
+  name: p.name,
+  siteEname: p.site_ename,
+  siteStatus: p.site_status,
+  belongsTo: p.belongs_to,
+  isShow: Number(p.is_show) === 1,
+});
+const escapeLike = (text) => text.replace(/[\\%_]/g, '\\$&');
+const positiveInt = (value, fallback, max) => {
+  if (value === undefined) return fallback;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 1 || n > max) return null;
+  return n;
+};
+
 export function adminRoutes({ db, auth }) {
   const r = Router();
   r.use(auth.requireRole(ADMIN));
@@ -129,6 +146,55 @@ export function adminRoutes({ db, auth }) {
     res.json({
       history: rows.map((h) => ({ id: h.id, role: h.role, grantedAt: h.granted_at, grantedBy: h.granted_by, note: h.note })),
     });
+  });
+
+  // Every project, for the Manage projects screen — not just the ones shown.
+  // Filters and paging happen here so the browser never loads all of them.
+  r.get('/projects', async (req, res) => {
+    const { q, show, status } = req.query;
+    const page = positiveInt(req.query.page, 1, 100000);
+    const pageSize = positiveInt(req.query.pageSize, 20, 100);
+    if (page === null || pageSize === null) throw new HttpError(400, 'page and pageSize must be positive whole numbers (pageSize at most 100).');
+    if (q !== undefined && (typeof q !== 'string' || q.length > 100)) throw new HttpError(400, 'q must be text of at most 100 characters.');
+    if (show !== undefined && show !== '0' && show !== '1') throw new HttpError(400, 'show must be 0 or 1.');
+    if (status !== undefined && (typeof status !== 'string' || !status.trim() || status.length > 30)) {
+      throw new HttpError(400, 'status must be a short text value.');
+    }
+
+    const where = [];
+    const params = [];
+    const needle = (q || '').trim();
+    if (needle) {
+      const like = `%${escapeLike(needle)}%`;
+      where.push('(project_no LIKE ? OR name LIKE ? OR site_ename LIKE ?)');
+      params.push(like, like, like);
+    }
+    if (show !== undefined) {
+      where.push('is_show = ?');
+      params.push(Number(show));
+    }
+    if (status !== undefined) {
+      where.push('site_status = ?');
+      params.push(status.trim());
+    }
+    const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
+
+    const { n } = await db.one(`SELECT COUNT(*) AS n FROM projects ${clause}`, params);
+    const rows = await db.query(
+      `SELECT ${PROJECT_COLS} FROM projects ${clause} ORDER BY project_no LIMIT ? OFFSET ?`,
+      [...params, pageSize, (page - 1) * pageSize]
+    );
+    res.json({ projects: rows.map(toProjectSummary), total: Number(n), page, pageSize });
+  });
+
+  // Show or hide a project on the Management Dashboard.
+  r.patch('/projects/:projectNo', async (req, res) => {
+    const { isShow } = req.body || {};
+    if (typeof isShow !== 'boolean') throw new HttpError(400, 'isShow must be true or false.');
+    const result = await db.query('UPDATE projects SET is_show = ? WHERE project_no = ?', [isShow ? 1 : 0, req.params.projectNo]);
+    if (result.affectedRows === 0) throw new HttpError(404, 'No such project.');
+    const row = await db.one(`SELECT ${PROJECT_COLS} FROM projects WHERE project_no = ?`, [req.params.projectNo]);
+    res.json({ project: toProjectSummary(row) });
   });
 
   return r;

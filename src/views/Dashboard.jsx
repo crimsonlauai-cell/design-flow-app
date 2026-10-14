@@ -7,12 +7,18 @@ import {
   CheckCircle2,
   AlertTriangle,
   Layers,
+  Settings2,
 } from 'lucide-react';
 import clsx from 'clsx';
-import { mockProjects } from '../data/mockProjects';
 import { useStore } from '../store/useStore';
 import { dashboardMetrics, projectSummary } from '../lib/dashboardMetrics';
 import HelpTip from '../components/HelpTip';
+import Pagination from '../components/Pagination';
+import SearchInput from '../components/SearchInput';
+import ManageProjectsModal from '../components/ManageProjectsModal';
+import { Button } from '../components/ui';
+import { ROLES } from '../models/schema';
+import { PAGE_SIZE, matchesQuery, pageCountOf } from '../lib/projects';
 
 // ---------------------------------------------------------------------------
 // Management dashboard. Every figure is derived from the live record streams —
@@ -147,14 +153,40 @@ function StageSplit({ byStage }) {
 
 export default function Dashboard() {
   const loadPortfolio = useStore((s) => s.loadPortfolio);
+  const loadDashboardProjects = useStore((s) => s.loadDashboardProjects);
+  const projectsById = useStore((s) => s.projectsById);
+  const projectIds = useStore((s) => s.dashboardProjectIds);
   const projectPackages = useStore((s) => s.projectPackages);
   const submissionStates = useStore((s) => s.submissions);
+  const [loadError, setLoadError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const isAdmin = useStore((s) => s.role) === ROLES.ADMIN;
+  const [query, setQuery] = useState('');
+  const [page, setPage] = useState(1);
+  const [manageOpen, setManageOpen] = useState(false);
 
-  // Packages live in the store, not in the CMP project data, and each
-  // submission's records have to be loaded before anything can be counted.
+  // The projects to list: In Progress and marked to show (see DASHBOARD_FILTER).
+  const projects = useMemo(() => (projectIds || []).map((id) => projectsById[id]).filter(Boolean), [projectIds, projectsById]);
+
+  // Search and paging only shape what the card grid shows; the KPI tiles above
+  // still count every listed project.
+  const matches = useMemo(() => projects.filter((p) => matchesQuery(p, query)), [projects, query]);
+  const pageCount = pageCountOf(matches.length);
+  const currentPage = Math.min(page, pageCount);
+  const visible = matches.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+
+  // Packages live in the store, not in the project data, and each submission's
+  // records have to be loaded before anything can be counted.
   useEffect(() => {
-    loadPortfolio(mockProjects.map((p) => p.id));
-  }, [loadPortfolio]);
+    let live = true;
+    setLoadError('');
+    loadDashboardProjects()
+      .then((list) => live && loadPortfolio(list.map((p) => p.id)))
+      .catch((e) => live && setLoadError(e.message));
+    return () => {
+      live = false;
+    };
+  }, [attempt, loadDashboardProjects, loadPortfolio]);
 
   // Month by default, as agreed: month-end is the routine use. Year and All
   // exist because historical cases are being back-entered — a submission
@@ -163,8 +195,8 @@ export default function Dashboard() {
   const [period, setPeriod] = useState('month');
 
   const m = useMemo(
-    () => dashboardMetrics(mockProjects, projectPackages, submissionStates),
-    [projectPackages, submissionStates]
+    () => dashboardMetrics(projects, projectPackages, submissionStates),
+    [projects, projectPackages, submissionStates]
   );
 
   return (
@@ -231,9 +263,58 @@ export default function Dashboard() {
       </div>
 
       <div>
-        <h2 className="mb-4 text-lg font-bold tracking-tight text-slate-800">Projects</h2>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-lg font-bold tracking-tight text-slate-800">
+            Projects
+            {projectIds && (
+              <span className="ml-2 text-sm font-medium text-slate-400">
+                {query.trim() ? `${matches.length} of ${projects.length}` : projects.length}
+              </span>
+            )}
+          </h2>
+          <div className="flex flex-1 flex-wrap items-center justify-end gap-3">
+            <SearchInput
+              value={query}
+              onChange={(value) => {
+                setQuery(value);
+                setPage(1);
+              }}
+              placeholder="Search code or project name"
+              label="Search projects"
+              className="w-full sm:w-72"
+            />
+            {isAdmin && (
+              <Button variant="secondary" icon={Settings2} onClick={() => setManageOpen(true)}>
+                Manage projects
+              </Button>
+            )}
+          </div>
+        </div>
+        {loadError && (
+          <div className="glass-panel flex items-center justify-between gap-4 p-5 text-sm">
+            <span className="text-status-red">Could not load the projects. {loadError}</span>
+            <button type="button" onClick={() => setAttempt((n) => n + 1)} className="font-semibold text-brand hover:underline">
+              Try again
+            </button>
+          </div>
+        )}
+        {!loadError && !projectIds && <p className="text-sm text-slate-500">Loading projects…</p>}
+        {!loadError && projectIds && projects.length === 0 && (
+          <p className="glass-panel p-5 text-sm text-slate-500">
+            No projects are In Progress and set to show.
+            {isAdmin && ' Use Manage projects to switch some on.'}
+          </p>
+        )}
+        {projects.length > 0 && matches.length === 0 && (
+          <p className="glass-panel p-5 text-sm text-slate-500">
+            No projects match “{query.trim()}”.{' '}
+            <button type="button" onClick={() => setQuery('')} className="font-semibold text-brand hover:underline">
+              Clear search
+            </button>
+          </p>
+        )}
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
-          {mockProjects.map((project) => {
+          {visible.map((project) => {
             const s = projectSummary(project, projectPackages, submissionStates);
             const pct = s.submissions ? Math.round((s.done / s.submissions) * 100) : 0;
             return (
@@ -246,14 +327,11 @@ export default function Dashboard() {
                   <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-brand-light text-brand transition group-hover:bg-brand group-hover:text-white">
                     <FolderGit2 className="h-6 w-6" />
                   </span>
-                  <span
-                    className={clsx(
-                      'rounded-full px-2.5 py-1 text-xs font-semibold',
-                      project.type === 'Tender' ? 'bg-amber-100 text-amber-700' : 'bg-blue-100 text-blue-700'
-                    )}
-                  >
-                    {project.type}
-                  </span>
+                  {project.type && (
+                    <span className="rounded-full bg-blue-100 px-2.5 py-1 text-xs font-semibold text-blue-700">
+                      {project.type}
+                    </span>
+                  )}
                 </div>
 
                 <h3 className="text-lg font-bold tracking-tight text-slate-800 group-hover:text-brand">
@@ -307,7 +385,18 @@ export default function Dashboard() {
             );
           })}
         </div>
+        <Pagination page={currentPage} pageCount={pageCount} total={matches.length} pageSize={PAGE_SIZE} onPage={setPage} />
       </div>
+
+      {isAdmin && (
+        <ManageProjectsModal
+          open={manageOpen}
+          onClose={(changed) => {
+            setManageOpen(false);
+            if (changed) setAttempt((n) => n + 1);
+          }}
+        />
+      )}
     </div>
   );
 }

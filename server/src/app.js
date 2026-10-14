@@ -4,6 +4,7 @@ import { createAuth } from './auth.js';
 import { errorHandler } from './http.js';
 import { stateRoutes } from './routes/state.js';
 import { adminRoutes } from './routes/admin.js';
+import { projectRoutes } from './routes/projects.js';
 
 export function createApp({ config, db, jwks }) {
   const app = express();
@@ -60,6 +61,7 @@ export function createApp({ config, db, jwks }) {
 
   app.get('/api/me', (req, res) => res.json({ user: req.user }));
   app.use('/api', stateRoutes({ db }));
+  app.use('/api', projectRoutes({ db }));
   app.use('/api/admin', adminRoutes({ db, auth }));
 
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));

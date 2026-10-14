@@ -15,7 +15,8 @@ import {
 } from 'lucide-react';
 import clsx from 'clsx';
 import { STAGES, STAGE_META, STAGE_ORDER, AUTHORITIES } from '../models/schema';
-import { getProjectById } from '../data/mockProjects';
+import { useProject } from '../lib/useProject';
+import { ProjectLoading, ProjectUnavailable } from '../components/ProjectGate';
 import { useStore, submissionKeyOf } from '../store/useStore';
 import { currentStageOf, isStageUnlocked, stageStatus } from '../lib/stageMachine';
 import { computeStatutoryDeadline } from '../lib/sla';
@@ -269,7 +270,7 @@ function AuthoritySelector({ project, pkg, submission, state }) {
 
 export default function SubmissionView() {
   const { projectId, packageId, submissionId } = useParams();
-  const project = getProjectById(projectId);
+  const { project, loading: projectLoading, error: projectError } = useProject(projectId);
 
   const navigate = useNavigate();
   const role = useStore((s) => s.role);
@@ -297,9 +298,8 @@ export default function SubmissionView() {
     if (state && activeStage === null) setActiveStage(currentStageOf(state));
   }, [state, activeStage]);
 
-  if (!project) {
-    return <p className="text-sm text-slate-500">Project not found.</p>;
-  }
+  if (projectLoading) return <ProjectLoading />;
+  if (!project) return <ProjectUnavailable error={projectError} />;
   // The packages doc is loaded async and carries the package plus the
   // submission's target dates and Major Amendment flag, so wait for it rather
   // than rendering against a guess.

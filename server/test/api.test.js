@@ -277,3 +277,101 @@ test('schema: version high-water mark only ever goes up', { skip }, async () => 
   await bump(3); await bump(1); await bump(2);
   assert.equal((await db.one('SELECT high_water FROM version_counters WHERE submission_id = ?', [s.insertId])).high_water, 3);
 });
+
+// ---- /api/projects: what the Management Dashboard lists ----
+
+test('projects: the dashboard filter returns only In Progress AND shown projects', { skip }, async () => {
+  const add = (no, name, status, show, belongs = null) => db.query(
+    `INSERT INTO projects (project_no, name, site_ename, site_status, belongs_to, is_show, client, profile) VALUES (?, ?, ?, ?, ?, ?, 'Client', ?)`,
+    [no, name, `${name} (EN)`, status, belongs, show, JSON.stringify({ com_code: 'DT', site_detail: 'Detail' })]);
+  await add('PR1', '油麻地西', 'In Progress', 1, 'Foundation');
+  await add('PR2', '隱藏中', 'In Progress', 0);
+  await add('PR3', '已完成', 'Completed', 1);
+  await add('PR4', '新田', 'In Progress', 1);
+
+  const as = 'boss@kw.test';
+  let r = await call('GET', '/api/projects?status=In%20Progress&show=1', { as });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json.projects.filter((p) => p.id.startsWith('PR')).map((p) => p.id), ['PR1', 'PR4']);
+  const p1 = r.json.projects.find((p) => p.id === 'PR1');
+  assert.deepEqual(
+    { name: p1.name, siteEname: p1.siteEname, siteStatus: p1.siteStatus, belongsTo: p1.belongsTo, isShow: p1.isShow, client: p1.client },
+    { name: '油麻地西', siteEname: '油麻地西 (EN)', siteStatus: 'In Progress', belongsTo: 'Foundation', isShow: true, client: 'Client' }
+  );
+  assert.equal(p1.profile.com_code, 'DT');
+
+  r = await call('GET', '/api/projects?show=1', { as });
+  assert.deepEqual(r.json.projects.filter((p) => p.id.startsWith('PR')).map((p) => p.id), ['PR1', 'PR3', 'PR4']);
+  r = await call('GET', '/api/projects?status=Completed', { as });
+  assert.deepEqual(r.json.projects.filter((p) => p.id.startsWith('PR')).map((p) => p.id), ['PR3']);
+});
+
+test('projects: single lookup ignores filters; unknown 404; bad filters 400; sign-in required', { skip }, async () => {
+  const as = 'boss@kw.test';
+  assert.equal((await call('GET', '/api/projects/PR2', { as })).json.project.isShow, false);
+  assert.equal((await call('GET', '/api/projects/NOPE', { as })).status, 404);
+  assert.equal((await call('GET', '/api/projects?show=yes', { as })).status, 400);
+  assert.equal((await call('GET', '/api/projects?status=a&status=b', { as })).status, 400);
+  assert.equal((await call('GET', '/api/projects', { as: null })).status, 401);
+});
+
+// ---- admin: manage which projects are shown ----
+
+test('manage projects: admin lists every project with search, filter and paging', { skip }, async () => {
+  const as = 'boss@kw.test';
+  let r = await call('GET', '/api/admin/projects?pageSize=2', { as });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.projects.length, 2);
+  assert.ok(r.json.total >= 5);
+  assert.deepEqual([r.json.page, r.json.pageSize], [1, 2]);
+
+  const total = r.json.total;
+  const page2 = await call('GET', '/api/admin/projects?pageSize=2&page=2', { as });
+  assert.notEqual(page2.json.projects[0].id, r.json.projects[0].id);
+  assert.equal((await call('GET', '/api/admin/projects?pageSize=2&page=9999', { as })).json.projects.length, 0);
+
+  // search: code, Chinese name, English name; case-insensitive; LIKE wildcards are literal
+  r = await call('GET', `/api/admin/projects?q=${encodeURIComponent('油麻')}`, { as });
+  assert.deepEqual(r.json.projects.map((p) => p.id), ['PR1']);
+  r = await call('GET', '/api/admin/projects?q=pr4', { as });
+  assert.deepEqual(r.json.projects.map((p) => p.id), ['PR4']);
+  r = await call('GET', '/api/admin/projects?q=%25', { as });
+  assert.equal(r.json.total, 0);
+  r = await call('GET', '/api/admin/projects?q=(EN)', { as });
+  assert.ok(r.json.total >= 4 && r.json.total < total + 1);
+
+  // filters combine with search
+  r = await call('GET', '/api/admin/projects?q=PR&show=0', { as });
+  assert.deepEqual(r.json.projects.map((p) => p.id), ['PR2']);
+  r = await call('GET', '/api/admin/projects?q=PR&status=Completed', { as });
+  assert.deepEqual(r.json.projects.map((p) => p.id), ['PR3']);
+});
+
+test('manage projects: validation and admin-only', { skip }, async () => {
+  const as = 'boss@kw.test';
+  for (const bad of ['page=0', 'pageSize=101', 'pageSize=x', 'show=2', 'status=', `q=${'x'.repeat(101)}`]) {
+    assert.equal((await call('GET', `/api/admin/projects?${bad}`, { as })).status, 400, bad);
+  }
+  assert.equal((await call('GET', '/api/admin/projects', { as: 'boss2@kw.test' })).status, 403);
+  assert.equal((await call('PATCH', '/api/admin/projects/PR1', { as: 'boss2@kw.test', body: { isShow: false } })).status, 403);
+});
+
+test('manage projects: toggling is_show changes what the dashboard lists', { skip }, async () => {
+  const as = 'boss@kw.test';
+  const dash = async () => (await call('GET', '/api/projects?status=In%20Progress&show=1', { as })).json.projects.filter((p) => p.id.startsWith('PR')).map((p) => p.id);
+  assert.deepEqual(await dash(), ['PR1', 'PR4']);
+
+  let r = await call('PATCH', '/api/admin/projects/PR2', { as, body: { isShow: true } });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.project.isShow, true);
+  assert.deepEqual(await dash(), ['PR1', 'PR2', 'PR4']);
+
+  r = await call('PATCH', '/api/admin/projects/PR2', { as, body: { isShow: true } }); // already true: still 200
+  assert.equal(r.status, 200);
+  await call('PATCH', '/api/admin/projects/PR1', { as, body: { isShow: false } });
+  assert.deepEqual(await dash(), ['PR2', 'PR4']);
+
+  assert.equal((await call('PATCH', '/api/admin/projects/NOPE', { as, body: { isShow: true } })).status, 404);
+  assert.equal((await call('PATCH', '/api/admin/projects/PR1', { as, body: { isShow: 'yes' } })).status, 400);
+  assert.equal((await call('PATCH', '/api/admin/projects/PR1', { as, body: {} })).status, 400);
+});

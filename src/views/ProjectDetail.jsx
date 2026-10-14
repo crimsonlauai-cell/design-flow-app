@@ -12,7 +12,8 @@ import {
   CalendarRange,
   FileCheck2,
 } from 'lucide-react';
-import { getProjectById } from '../data/mockProjects';
+import { useProject } from '../lib/useProject';
+import { ProjectLoading, ProjectUnavailable } from '../components/ProjectGate';
 import { useStore, submissionKeyOf } from '../store/useStore';
 import { getStorage } from '../services/storage';
 import { can, ACTIONS } from '../lib/permissions';
@@ -560,7 +561,7 @@ function AddSubmissionModal({ open, onClose, projectId, pkg, existingNames = [],
 
 export default function ProjectDetail() {
   const { projectId } = useParams();
-  const project = getProjectById(projectId);
+  const { project, loading: projectLoading, error: projectError } = useProject(projectId);
 
   const role = useStore((s) => s.role);
   const loadedOk = useStore((st) => !!st.packagesLoaded[projectId]);
@@ -589,17 +590,8 @@ export default function ProjectDetail() {
     loadPackages(projectId).then(() => loadProjectSubmissionStates(projectId));
   }, [projectId, loadPackages, loadProjectSubmissionStates]);
 
-  if (!project) {
-    return (
-      <div className="py-20 text-center">
-        <AlertCircle className="mx-auto mb-4 h-12 w-12 text-slate-300" />
-        <h2 className="text-xl font-bold text-slate-700">Project Not Found</h2>
-        <Link to="/" className="mt-2 inline-block text-brand hover:underline">
-          Return to Dashboard
-        </Link>
-      </div>
-    );
-  }
+  if (projectLoading) return <ProjectLoading />;
+  if (!project) return <ProjectUnavailable error={projectError} />;
 
   const packages = doc?.packages || [];
   const submissionsOf = (packageId) => doc?.submissions?.[packageId] || [];
@@ -619,7 +611,7 @@ export default function ProjectDetail() {
         <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <h1 className="text-2xl font-bold text-slate-800">{project.name}</h1>
-            <Badge tone={project.type === 'Tender' ? 'amber' : 'blue'}>{project.type}</Badge>
+            {project.type && <Badge tone="blue">{project.type}</Badge>}
           </div>
           <Link to={`/project/${project.id}/audit`}>
             <Button variant="secondary" icon={FileCheck2}>
