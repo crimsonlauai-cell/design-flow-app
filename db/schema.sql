@@ -311,11 +311,26 @@ CREATE TABLE design_change_verification (
   CONSTRAINT fk_dcv_sheet FOREIGN KEY (sheet_id) REFERENCES design_change_sheets (id)
 ) ENGINE=InnoDB;
 
--- ===================== BOOTSTRAP: FIRST SYSTEM ADMIN =========================
--- Nobody can grant roles until one admin exists. After your first M365 sign-in
--- the app creates your users row; promote it once by hand, then manage everyone
--- else through the admin screen:
+-- ===================== FIRST SYSTEM ADMIN (managed in the database) ===========
+-- Roles and accounts are managed here, not by the server: it never creates or
+-- promotes anyone on its own. It only warns at startup if no active System Admin
+-- exists. Once one does, they can manage the rest through the admin API.
 --
---   UPDATE users SET role = 'System Admin' WHERE email = 'you@company.com';
+-- (a) Password account. Generate the hash (input is hidden), then insert:
+--       cd server && npm run hash-password
+--     Username must be lower-case; sign-in lower-cases what is typed.
+--
+--   INSERT INTO users (username, email, display_name, role, status, password_hash)
+--   VALUES ('you@company.com', 'you@company.com', 'Your Name', 'System Admin', 'active', '<paste hash>');
 --   INSERT INTO role_assignments (user_id, granted_by, role, note)
---     SELECT id, id, 'System Admin', 'bootstrap' FROM users WHERE email = 'you@company.com';
+--     SELECT id, id, 'System Admin', 'created in database' FROM users WHERE username = 'you@company.com';
+--
+-- (b) Existing user (e.g. already signed in once with Microsoft 365). Promote them:
+--
+--   UPDATE users SET role = 'System Admin', reviewer_dept = NULL WHERE email = 'you@company.com';
+--   INSERT INTO role_assignments (user_id, granted_by, role, note)
+--     SELECT id, id, 'System Admin', 'promoted in database' FROM users WHERE email = 'you@company.com';
+--
+-- Changing a role by SQL takes effect on the user's next request. Add the
+-- role_assignments row too if you want the change to appear in the role history;
+-- the app does not need it. Disabling: UPDATE users SET status = 'disabled' WHERE ...;

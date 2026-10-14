@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { createRemoteJWKSet, jwtVerify, SignJWT } from 'jose';
 import { HttpError } from './http.js';
 import { ADMIN } from './roles.js';
-import { hashPassword, verifyPassword } from './passwords.js';
+import { verifyPassword } from './passwords.js';
 
 const USER_SQL = `SELECT id, m365_oid, email, username, password_hash, display_name, role, reviewer_dept, status, last_login_at
                     FROM users WHERE m365_oid = ?`;
@@ -122,26 +122,7 @@ export function createAuth({ config, db, jwks: injected }) {
       user = await db.one(USER_SQL, [identity.oid]);
     }
 
-    if (user.role !== ADMIN && config.bootstrapAdmins.includes(user.email)) {
-      user = await bootstrapAdmin(user);
-    }
     return user;
-  }
-
-  // Nobody can grant roles until one admin exists. While there is none, a
-  // listed bootstrap email is promoted on sign-in; afterwards this never fires.
-  async function bootstrapAdmin(user) {
-    await db.tx(async (t) => {
-      const row = await t.one(`SELECT COUNT(*) AS n FROM users WHERE role = ? AND status = 'active' FOR UPDATE`, [ADMIN]);
-      if (Number(row.n) > 0) return;
-      await t.query('UPDATE users SET role = ?, reviewer_dept = NULL WHERE id = ?', [ADMIN, user.id]);
-      await t.query(`INSERT INTO role_assignments (user_id, granted_by, role, note) VALUES (?, ?, ?, 'bootstrap')`, [
-        user.id,
-        user.id,
-        ADMIN,
-      ]);
-    });
-    return db.one(USER_SQL, [user.m365_oid]);
   }
 
   async function authenticate(req, res, next) {
@@ -188,41 +169,5 @@ export function createAuth({ config, db, jwks: injected }) {
     return { token, user: localUser(user) };
   }
 
-  async function createInitialAdmin() {
-    if (config.authMode !== 'password') return;
-    const activeAdmin = await db.one(
-      "SELECT id FROM users WHERE role = ? AND status = 'active' LIMIT 1",
-      [ADMIN]
-    );
-    if (activeAdmin) return;
-    if (!config.bootstrapAdminUsername || !config.bootstrapAdminPassword) {
-      throw new Error('No active System Admin exists. Set BOOTSTRAP_ADMIN_USERNAME and BOOTSTRAP_ADMIN_PASSWORD in the root .env to create one.');
-    }
-    const existing = await db.one('SELECT id FROM users WHERE username = ?', [config.bootstrapAdminUsername]);
-    if (existing) {
-      throw new Error('The bootstrap username already exists but no active System Admin exists. Enable/promote an admin account or choose a different bootstrap username.');
-    }
-
-    const passwordHash = await hashPassword(config.bootstrapAdminPassword);
-    await db.tx(async (t) => {
-      const result = await t.query(
-        `INSERT INTO users (username, email, display_name, role, status, password_hash, last_login_at)
-         VALUES (?, ?, ?, ?, 'active', ?, NOW(3))`,
-        [
-          config.bootstrapAdminUsername,
-          config.bootstrapAdminUsername,
-          config.bootstrapAdminDisplayName,
-          ADMIN,
-          passwordHash,
-        ]
-      );
-      await t.query(
-        "INSERT INTO role_assignments (user_id, granted_by, role, note) VALUES (?, ?, ?, 'initial password-auth bootstrap')",
-        [result.insertId, result.insertId, ADMIN]
-      );
-    });
-    console.log(`Created the initial System Admin account "${config.bootstrapAdminUsername}". Remove bootstrap credentials from the root .env.`);
-  }
-
-  return { authenticate, requireRole, login, createInitialAdmin };
+  return { authenticate, requireRole, login };
 }

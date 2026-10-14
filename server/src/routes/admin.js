@@ -4,8 +4,7 @@ import { ADMIN, ROLES, REVIEWER_DEPARTMENTS } from '../roles.js';
 import { hashPassword, validatePassword } from '../passwords.js';
 
 const STATUSES = ['active', 'disabled'];
-const USERNAME_RE = /^[a-z0-9._-]{3,255}$/;
-const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+const EMAIL_RE = /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i;
 
 const toUser = (u) => ({
   id: u.id,
@@ -33,7 +32,7 @@ export function adminRoutes({ db, auth }) {
     const { username, displayName, password, role } = req.body || {};
     const normalizedUsername = typeof username === 'string' ? username.trim().toLowerCase() : '';
     const cleanName = typeof displayName === 'string' ? displayName.trim() : '';
-    if (!USERNAME_RE.test(normalizedUsername) || !EMAIL_RE.test(normalizedUsername)) {
+    if (normalizedUsername.length > 255 || !EMAIL_RE.test(normalizedUsername)) {
       throw new HttpError(400, 'Username must be a valid email address.');
     }
     if (cleanName.length < 2 || cleanName.length > 120) {

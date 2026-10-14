@@ -19,7 +19,6 @@ export function createApp({ config, db, jwks }) {
   app.use(express.json({ limit: '20mb' }));
 
   const auth = createAuth({ config, db, jwks });
-  app.locals.initialize = auth.createInitialAdmin;
 
   app.post('/api/auth/login', async (req, res) => {
     const now = Date.now();

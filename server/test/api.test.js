@@ -50,7 +50,6 @@ before(async () => {
   const config = loadConfig({
     NODE_ENV: 'test',
     AUTH_MODE: 'dev',
-    BOOTSTRAP_ADMIN_EMAILS: 'boss@kw.test, boss2@kw.test',
     DB_HOST: E.TEST_DB_HOST,
     DB_PORT: E.TEST_DB_PORT,
     DB_USER: E.TEST_DB_USER || 'root',
@@ -141,8 +140,14 @@ test('roster is served from users and cannot be written', { skip }, async () => 
   assert.equal((await call('PUT', '/api/state', { body: { key: '_roster', stateData: { users: [] } } })).status, 405);
 });
 
-test('bootstrap: the listed email becomes admin once, and only while there is none', { skip }, async () => {
+test('roles live in the database: nobody is promoted automatically, a SQL update takes effect at once', { skip }, async () => {
+  assert.equal((await call('GET', '/api/me', { as: 'boss@kw.test' })).json.user.role, 'Design Team');
+  assert.equal((await call('GET', '/api/me', { as: 'boss2@kw.test' })).json.user.role, 'Design Team');
+  assert.equal((await call('GET', '/api/admin/users', { as: 'boss@kw.test' })).status, 403);
+
+  await db.query("UPDATE users SET role = 'System Admin' WHERE email = 'boss@kw.test'");
   assert.equal((await call('GET', '/api/me', { as: 'boss@kw.test' })).json.user.role, 'System Admin');
+  assert.equal((await call('GET', '/api/admin/users', { as: 'boss@kw.test' })).status, 200);
   assert.equal((await call('GET', '/api/me', { as: 'boss2@kw.test' })).json.user.role, 'Design Team');
 });
 
