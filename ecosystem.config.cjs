@@ -1,5 +1,5 @@
 // Hosts the API and the built website under PM2.
-//   npm run build            (leave VITE_API_URL empty so the site calls /api on its own address)
+//   npm run build            (leave VITE_API_URL empty so the site calls /designapi on its own address)
 //   pm2 start ecosystem.config.cjs
 //   pm2 save
 // Ports: API = PORT in .env (default 8787), website = WEB_PORT (default 5175).
@@ -19,7 +19,7 @@ module.exports = {
       min_uptime: '10s',
     },
     {
-      // Serves ./dist and forwards /api to the API (see vite.config.js).
+      // Serves ./dist and forwards /designapi to the API (see vite.config.js).
       name: 'design-flow-web',
       cwd: __dirname,
       script: 'node_modules/vite/bin/vite.js',

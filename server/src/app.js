@@ -6,6 +6,9 @@ import { stateRoutes } from './routes/state.js';
 import { adminRoutes } from './routes/admin.js';
 import { projectRoutes } from './routes/projects.js';
 
+// URL prefix for every backend route; the frontend (src/lib/api.js) and the proxy (vite.config.js) must match.
+const API = '/designapi';
+
 export function createApp({ config, db, jwks }) {
   const app = express();
   const loginAttempts = new Map();
@@ -21,7 +24,7 @@ export function createApp({ config, db, jwks }) {
 
   const auth = createAuth({ config, db, jwks });
 
-  app.post('/api/auth/login', async (req, res) => {
+  app.post(`${API}/auth/login`, async (req, res) => {
     const now = Date.now();
     for (const [ip, attempt] of loginAttempts) {
       if (now - attempt.startedAt >= 15 * 60 * 1000) loginAttempts.delete(ip);
@@ -48,7 +51,7 @@ export function createApp({ config, db, jwks }) {
   });
 
   // Unauthenticated, so a load balancer can probe it.
-  app.get('/api/health', async (req, res) => {
+  app.get(`${API}/health`, async (req, res) => {
     try {
       await db.one('SELECT 1 AS ok');
       res.json({ ok: true });
@@ -57,14 +60,14 @@ export function createApp({ config, db, jwks }) {
     }
   });
 
-  app.use('/api', auth.authenticate);
+  app.use(API, auth.authenticate);
 
-  app.get('/api/me', (req, res) => res.json({ user: req.user }));
-  app.use('/api', stateRoutes({ db }));
-  app.use('/api', projectRoutes({ db }));
-  app.use('/api/admin', adminRoutes({ db, auth }));
+  app.get(`${API}/me`, (req, res) => res.json({ user: req.user }));
+  app.use(API, stateRoutes({ db }));
+  app.use(API, projectRoutes({ db }));
+  app.use(`${API}/admin`, adminRoutes({ db, auth }));
 
-  app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));
+  app.use(API, (req, res) => res.status(404).json({ error: 'Not found.' }));
   app.use(errorHandler);
   return app;
 }

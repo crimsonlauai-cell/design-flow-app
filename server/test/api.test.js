@@ -78,12 +78,12 @@ test('config refuses dev auth in production', () => {
 });
 
 test('health is open; everything else needs a sign-in', { skip }, async () => {
-  assert.equal((await call('GET', '/api/health', { as: null })).status, 200);
-  assert.equal((await call('GET', '/api/me', { as: null })).status, 401);
+  assert.equal((await call('GET', '/designapi/health', { as: null })).status, 200);
+  assert.equal((await call('GET', '/designapi/me', { as: null })).status, 401);
 });
 
 test('first sign-in creates a Design Team user', { skip }, async () => {
-  const { status, json } = await call('GET', '/api/me', { name: 'Alice Wong' });
+  const { status, json } = await call('GET', '/designapi/me', { name: 'Alice Wong' });
   assert.equal(status, 200);
   assert.equal(json.user.role, 'Design Team');
   assert.equal(json.user.displayName, 'Alice Wong');
@@ -91,41 +91,41 @@ test('first sign-in creates a Design Team user', { skip }, async () => {
 
 test('state: write, read, versions, and conflict detection', { skip }, async () => {
   const key = 'P3912/packages';
-  assert.equal((await call('GET', `/api/state?key=${encodeURIComponent(key)}`)).status, 404);
+  assert.equal((await call('GET', `/designapi/state?key=${encodeURIComponent(key)}`)).status, 404);
 
-  let r = await call('PUT', '/api/state', { body: { key, stateData: { packages: [1] } } });
+  let r = await call('PUT', '/designapi/state', { body: { key, stateData: { packages: [1] } } });
   assert.equal(r.json.version, 1);
-  r = await call('PUT', '/api/state', { body: { key, stateData: { packages: [1, 2] } } });
+  r = await call('PUT', '/designapi/state', { body: { key, stateData: { packages: [1, 2] } } });
   assert.equal(r.json.version, 2);
 
-  r = await call('GET', `/api/state?key=${encodeURIComponent(key)}`);
+  r = await call('GET', `/designapi/state?key=${encodeURIComponent(key)}`);
   assert.deepEqual(r.json.stateData, { packages: [1, 2] });
 
-  r = await call('PUT', '/api/state', { body: { key, stateData: { x: 1 }, ifVersion: 1 } });
+  r = await call('PUT', '/designapi/state', { body: { key, stateData: { x: 1 }, ifVersion: 1 } });
   assert.equal(r.status, 409);
   assert.equal(r.json.error.includes('changed'), true);
-  r = await call('PUT', '/api/state', { body: { key, stateData: { x: 1 }, ifVersion: 0 } });
+  r = await call('PUT', '/designapi/state', { body: { key, stateData: { x: 1 }, ifVersion: 0 } });
   assert.equal(r.status, 409);
-  r = await call('PUT', '/api/state', { body: { key, stateData: { packages: [3] }, ifVersion: 2 } });
+  r = await call('PUT', '/designapi/state', { body: { key, stateData: { packages: [3] }, ifVersion: 2 } });
   assert.equal(r.json.version, 3);
 });
 
 test('state: keys are exact — spaces, case and Chinese are all distinct', { skip }, async () => {
   const keys = ['P1/pkg/1st Amendment', 'P1/pkg/1st Amendment ', 'P1/pkg/1ST AMENDMENT', 'P1/pkg/第一次'];
-  for (const [i, key] of keys.entries()) await call('PUT', '/api/state', { body: { key, stateData: { i } } });
-  const { json } = await call('POST', '/api/states', { body: { keys } });
+  for (const [i, key] of keys.entries()) await call('PUT', '/designapi/state', { body: { key, stateData: { i } } });
+  const { json } = await call('POST', '/designapi/states', { body: { keys } });
   keys.forEach((k, i) => assert.equal(json.states[k].stateData.i, i, k));
 });
 
 test('state: batch read omits missing keys', { skip }, async () => {
-  const { json } = await call('POST', '/api/states', { body: { keys: ['P3912/packages', 'nope/nope'] } });
+  const { json } = await call('POST', '/designapi/states', { body: { keys: ['P3912/packages', 'nope/nope'] } });
   assert.deepEqual(Object.keys(json.states), ['P3912/packages']);
-  assert.equal((await call('POST', '/api/states', { body: { keys: 'x' } })).status, 400);
+  assert.equal((await call('POST', '/designapi/states', { body: { keys: 'x' } })).status, 400);
 });
 
 test('state: rejects non-object documents and bad JSON', { skip }, async () => {
-  assert.equal((await call('PUT', '/api/state', { body: { key: 'k', stateData: 'str' } })).status, 400);
-  const res = await fetch(base + '/api/state', {
+  assert.equal((await call('PUT', '/designapi/state', { body: { key: 'k', stateData: 'str' } })).status, 400);
+  const res = await fetch(base + '/designapi/state', {
     method: 'PUT',
     headers: { 'content-type': 'application/json', 'x-dev-email': 'alice@kw.test' },
     body: '{not json',
@@ -134,63 +134,63 @@ test('state: rejects non-object documents and bad JSON', { skip }, async () => {
 });
 
 test('roster is served from users and cannot be written', { skip }, async () => {
-  const r = await call('GET', '/api/state?key=_roster');
+  const r = await call('GET', '/designapi/state?key=_roster');
   assert.equal(r.status, 200);
   assert.ok(r.json.stateData.users.some((u) => u.name === 'alice' && u.role === 'Design Team'));
-  assert.equal((await call('PUT', '/api/state', { body: { key: '_roster', stateData: { users: [] } } })).status, 405);
+  assert.equal((await call('PUT', '/designapi/state', { body: { key: '_roster', stateData: { users: [] } } })).status, 405);
 });
 
 test('roles live in the database: nobody is promoted automatically, a SQL update takes effect at once', { skip }, async () => {
-  assert.equal((await call('GET', '/api/me', { as: 'boss@kw.test' })).json.user.role, 'Design Team');
-  assert.equal((await call('GET', '/api/me', { as: 'boss2@kw.test' })).json.user.role, 'Design Team');
-  assert.equal((await call('GET', '/api/admin/users', { as: 'boss@kw.test' })).status, 403);
+  assert.equal((await call('GET', '/designapi/me', { as: 'boss@kw.test' })).json.user.role, 'Design Team');
+  assert.equal((await call('GET', '/designapi/me', { as: 'boss2@kw.test' })).json.user.role, 'Design Team');
+  assert.equal((await call('GET', '/designapi/admin/users', { as: 'boss@kw.test' })).status, 403);
 
   await db.query("UPDATE users SET role = 'System Admin' WHERE email = 'boss@kw.test'");
-  assert.equal((await call('GET', '/api/me', { as: 'boss@kw.test' })).json.user.role, 'System Admin');
-  assert.equal((await call('GET', '/api/admin/users', { as: 'boss@kw.test' })).status, 200);
-  assert.equal((await call('GET', '/api/me', { as: 'boss2@kw.test' })).json.user.role, 'Design Team');
+  assert.equal((await call('GET', '/designapi/me', { as: 'boss@kw.test' })).json.user.role, 'System Admin');
+  assert.equal((await call('GET', '/designapi/admin/users', { as: 'boss@kw.test' })).status, 200);
+  assert.equal((await call('GET', '/designapi/me', { as: 'boss2@kw.test' })).json.user.role, 'Design Team');
 });
 
 test('admin routes are admin-only', { skip }, async () => {
-  assert.equal((await call('GET', '/api/admin/users')).status, 403);
-  const r = await call('GET', '/api/admin/users', { as: 'boss@kw.test' });
+  assert.equal((await call('GET', '/designapi/admin/users')).status, 403);
+  const r = await call('GET', '/designapi/admin/users', { as: 'boss@kw.test' });
   assert.equal(r.status, 200);
   assert.ok(r.json.users.length >= 3);
 });
 
 test('admin: role change is applied, logged with who did it, and gates writes', { skip }, async () => {
-  const users = (await call('GET', '/api/admin/users', { as: 'boss@kw.test' })).json.users;
+  const users = (await call('GET', '/designapi/admin/users', { as: 'boss@kw.test' })).json.users;
   const alice = users.find((u) => u.email === 'alice@kw.test');
 
-  let r = await call('PATCH', `/api/admin/users/${alice.id}`, { as: 'boss@kw.test', body: { role: 'Management', note: 'read-only' } });
+  let r = await call('PATCH', `/designapi/admin/users/${alice.id}`, { as: 'boss@kw.test', body: { role: 'Management', note: 'read-only' } });
   assert.equal(r.json.user.role, 'Management');
-  assert.equal((await call('PUT', '/api/state', { body: { key: 'k2', stateData: {} } })).status, 403);
-  assert.equal((await call('GET', '/api/state?key=P3912/packages')).status, 200);
+  assert.equal((await call('PUT', '/designapi/state', { body: { key: 'k2', stateData: {} } })).status, 403);
+  assert.equal((await call('GET', '/designapi/state?key=P3912/packages')).status, 200);
 
-  r = await call('GET', `/api/admin/users/${alice.id}/role-history`, { as: 'boss@kw.test' });
+  r = await call('GET', `/designapi/admin/users/${alice.id}/role-history`, { as: 'boss@kw.test' });
   assert.equal(r.json.history[0].role, 'Management');
   assert.equal(r.json.history[0].grantedBy, 'boss');
 
-  r = await call('PATCH', `/api/admin/users/${alice.id}`, { as: 'boss@kw.test', body: { role: 'Internal Reviewer', reviewerDept: 'QS' } });
+  r = await call('PATCH', `/designapi/admin/users/${alice.id}`, { as: 'boss@kw.test', body: { role: 'Internal Reviewer', reviewerDept: 'QS' } });
   assert.equal(r.json.user.reviewerDept, 'QS');
-  r = await call('PATCH', `/api/admin/users/${alice.id}`, { as: 'boss@kw.test', body: { role: 'Design Team' } });
+  r = await call('PATCH', `/designapi/admin/users/${alice.id}`, { as: 'boss@kw.test', body: { role: 'Design Team' } });
   assert.equal(r.json.user.reviewerDept, null);
 
-  assert.equal((await call('PATCH', `/api/admin/users/${alice.id}`, { as: 'boss@kw.test', body: { role: 'Wizard' } })).status, 400);
-  assert.equal((await call('PATCH', '/api/admin/users/999999', { as: 'boss@kw.test', body: { role: 'Design Team' } })).status, 404);
+  assert.equal((await call('PATCH', `/designapi/admin/users/${alice.id}`, { as: 'boss@kw.test', body: { role: 'Wizard' } })).status, 400);
+  assert.equal((await call('PATCH', '/designapi/admin/users/999999', { as: 'boss@kw.test', body: { role: 'Design Team' } })).status, 404);
 });
 
 test('admin: the last active administrator cannot be demoted or disabled', { skip }, async () => {
-  const boss = (await call('GET', '/api/admin/users', { as: 'boss@kw.test' })).json.users.find((u) => u.email === 'boss@kw.test');
-  assert.equal((await call('PATCH', `/api/admin/users/${boss.id}`, { as: 'boss@kw.test', body: { role: 'Design Team' } })).status, 409);
-  assert.equal((await call('PATCH', `/api/admin/users/${boss.id}`, { as: 'boss@kw.test', body: { status: 'disabled' } })).status, 409);
+  const boss = (await call('GET', '/designapi/admin/users', { as: 'boss@kw.test' })).json.users.find((u) => u.email === 'boss@kw.test');
+  assert.equal((await call('PATCH', `/designapi/admin/users/${boss.id}`, { as: 'boss@kw.test', body: { role: 'Design Team' } })).status, 409);
+  assert.equal((await call('PATCH', `/designapi/admin/users/${boss.id}`, { as: 'boss@kw.test', body: { status: 'disabled' } })).status, 409);
 });
 
 test('a disabled user is locked out', { skip }, async () => {
-  const users = (await call('GET', '/api/admin/users', { as: 'boss@kw.test' })).json.users;
+  const users = (await call('GET', '/designapi/admin/users', { as: 'boss@kw.test' })).json.users;
   const alice = users.find((u) => u.email === 'alice@kw.test');
-  await call('PATCH', `/api/admin/users/${alice.id}`, { as: 'boss@kw.test', body: { status: 'disabled' } });
-  assert.equal((await call('GET', '/api/me')).status, 403);
+  await call('PATCH', `/designapi/admin/users/${alice.id}`, { as: 'boss@kw.test', body: { status: 'disabled' } });
+  assert.equal((await call('GET', '/designapi/me')).status, 403);
 });
 
 // ---- Microsoft 365 token validation, with a locally-generated signing key ----
@@ -212,7 +212,7 @@ async function m365Harness() {
     new SignJWT({ tid: TENANT, oid: '33333333-3333-3333-3333-333333333333', preferred_username: 'Carol@KW.test', name: 'Carol', ...claims })
       .setProtectedHeader({ alg: 'RS256', kid: 'k1' }).setIssuer(iss).setAudience(aud).setIssuedAt().setExpirationTime(exp).sign(key);
   const get = async (t) => {
-    const res = await fetch(url + '/api/me', { headers: t ? { authorization: `Bearer ${t}` } : {} });
+    const res = await fetch(url + '/designapi/me', { headers: t ? { authorization: `Bearer ${t}` } : {} });
     return { status: res.status, json: await res.json() };
   };
   return { srv, token, get, privateKey };
@@ -278,7 +278,7 @@ test('schema: version high-water mark only ever goes up', { skip }, async () => 
   assert.equal((await db.one('SELECT high_water FROM version_counters WHERE submission_id = ?', [s.insertId])).high_water, 3);
 });
 
-// ---- /api/projects: what the Management Dashboard lists ----
+// ---- /designapi/projects: what the Management Dashboard lists ----
 
 test('projects: the dashboard filter returns only In Progress AND shown projects', { skip }, async () => {
   const add = (no, name, status, show, belongs = null) => db.query(
@@ -290,7 +290,7 @@ test('projects: the dashboard filter returns only In Progress AND shown projects
   await add('PR4', '新田', 'In Progress', 1);
 
   const as = 'boss@kw.test';
-  let r = await call('GET', '/api/projects?status=In%20Progress&show=1', { as });
+  let r = await call('GET', '/designapi/projects?status=In%20Progress&show=1', { as });
   assert.equal(r.status, 200);
   assert.deepEqual(r.json.projects.filter((p) => p.id.startsWith('PR')).map((p) => p.id), ['PR1', 'PR4']);
   const p1 = r.json.projects.find((p) => p.id === 'PR1');
@@ -300,78 +300,78 @@ test('projects: the dashboard filter returns only In Progress AND shown projects
   );
   assert.equal(p1.profile.com_code, 'DT');
 
-  r = await call('GET', '/api/projects?show=1', { as });
+  r = await call('GET', '/designapi/projects?show=1', { as });
   assert.deepEqual(r.json.projects.filter((p) => p.id.startsWith('PR')).map((p) => p.id), ['PR1', 'PR3', 'PR4']);
-  r = await call('GET', '/api/projects?status=Completed', { as });
+  r = await call('GET', '/designapi/projects?status=Completed', { as });
   assert.deepEqual(r.json.projects.filter((p) => p.id.startsWith('PR')).map((p) => p.id), ['PR3']);
 });
 
 test('projects: single lookup ignores filters; unknown 404; bad filters 400; sign-in required', { skip }, async () => {
   const as = 'boss@kw.test';
-  assert.equal((await call('GET', '/api/projects/PR2', { as })).json.project.isShow, false);
-  assert.equal((await call('GET', '/api/projects/NOPE', { as })).status, 404);
-  assert.equal((await call('GET', '/api/projects?show=yes', { as })).status, 400);
-  assert.equal((await call('GET', '/api/projects?status=a&status=b', { as })).status, 400);
-  assert.equal((await call('GET', '/api/projects', { as: null })).status, 401);
+  assert.equal((await call('GET', '/designapi/projects/PR2', { as })).json.project.isShow, false);
+  assert.equal((await call('GET', '/designapi/projects/NOPE', { as })).status, 404);
+  assert.equal((await call('GET', '/designapi/projects?show=yes', { as })).status, 400);
+  assert.equal((await call('GET', '/designapi/projects?status=a&status=b', { as })).status, 400);
+  assert.equal((await call('GET', '/designapi/projects', { as: null })).status, 401);
 });
 
 // ---- admin: manage which projects are shown ----
 
 test('manage projects: admin lists every project with search, filter and paging', { skip }, async () => {
   const as = 'boss@kw.test';
-  let r = await call('GET', '/api/admin/projects?pageSize=2', { as });
+  let r = await call('GET', '/designapi/admin/projects?pageSize=2', { as });
   assert.equal(r.status, 200);
   assert.equal(r.json.projects.length, 2);
   assert.ok(r.json.total >= 5);
   assert.deepEqual([r.json.page, r.json.pageSize], [1, 2]);
 
   const total = r.json.total;
-  const page2 = await call('GET', '/api/admin/projects?pageSize=2&page=2', { as });
+  const page2 = await call('GET', '/designapi/admin/projects?pageSize=2&page=2', { as });
   assert.notEqual(page2.json.projects[0].id, r.json.projects[0].id);
-  assert.equal((await call('GET', '/api/admin/projects?pageSize=2&page=9999', { as })).json.projects.length, 0);
+  assert.equal((await call('GET', '/designapi/admin/projects?pageSize=2&page=9999', { as })).json.projects.length, 0);
 
   // search: code, Chinese name, English name; case-insensitive; LIKE wildcards are literal
-  r = await call('GET', `/api/admin/projects?q=${encodeURIComponent('油麻')}`, { as });
+  r = await call('GET', `/designapi/admin/projects?q=${encodeURIComponent('油麻')}`, { as });
   assert.deepEqual(r.json.projects.map((p) => p.id), ['PR1']);
-  r = await call('GET', '/api/admin/projects?q=pr4', { as });
+  r = await call('GET', '/designapi/admin/projects?q=pr4', { as });
   assert.deepEqual(r.json.projects.map((p) => p.id), ['PR4']);
-  r = await call('GET', '/api/admin/projects?q=%25', { as });
+  r = await call('GET', '/designapi/admin/projects?q=%25', { as });
   assert.equal(r.json.total, 0);
-  r = await call('GET', '/api/admin/projects?q=(EN)', { as });
+  r = await call('GET', '/designapi/admin/projects?q=(EN)', { as });
   assert.ok(r.json.total >= 4 && r.json.total < total + 1);
 
   // filters combine with search
-  r = await call('GET', '/api/admin/projects?q=PR&show=0', { as });
+  r = await call('GET', '/designapi/admin/projects?q=PR&show=0', { as });
   assert.deepEqual(r.json.projects.map((p) => p.id), ['PR2']);
-  r = await call('GET', '/api/admin/projects?q=PR&status=Completed', { as });
+  r = await call('GET', '/designapi/admin/projects?q=PR&status=Completed', { as });
   assert.deepEqual(r.json.projects.map((p) => p.id), ['PR3']);
 });
 
 test('manage projects: validation and admin-only', { skip }, async () => {
   const as = 'boss@kw.test';
   for (const bad of ['page=0', 'pageSize=101', 'pageSize=x', 'show=2', 'status=', `q=${'x'.repeat(101)}`]) {
-    assert.equal((await call('GET', `/api/admin/projects?${bad}`, { as })).status, 400, bad);
+    assert.equal((await call('GET', `/designapi/admin/projects?${bad}`, { as })).status, 400, bad);
   }
-  assert.equal((await call('GET', '/api/admin/projects', { as: 'boss2@kw.test' })).status, 403);
-  assert.equal((await call('PATCH', '/api/admin/projects/PR1', { as: 'boss2@kw.test', body: { isShow: false } })).status, 403);
+  assert.equal((await call('GET', '/designapi/admin/projects', { as: 'boss2@kw.test' })).status, 403);
+  assert.equal((await call('PATCH', '/designapi/admin/projects/PR1', { as: 'boss2@kw.test', body: { isShow: false } })).status, 403);
 });
 
 test('manage projects: toggling is_show changes what the dashboard lists', { skip }, async () => {
   const as = 'boss@kw.test';
-  const dash = async () => (await call('GET', '/api/projects?status=In%20Progress&show=1', { as })).json.projects.filter((p) => p.id.startsWith('PR')).map((p) => p.id);
+  const dash = async () => (await call('GET', '/designapi/projects?status=In%20Progress&show=1', { as })).json.projects.filter((p) => p.id.startsWith('PR')).map((p) => p.id);
   assert.deepEqual(await dash(), ['PR1', 'PR4']);
 
-  let r = await call('PATCH', '/api/admin/projects/PR2', { as, body: { isShow: true } });
+  let r = await call('PATCH', '/designapi/admin/projects/PR2', { as, body: { isShow: true } });
   assert.equal(r.status, 200);
   assert.equal(r.json.project.isShow, true);
   assert.deepEqual(await dash(), ['PR1', 'PR2', 'PR4']);
 
-  r = await call('PATCH', '/api/admin/projects/PR2', { as, body: { isShow: true } }); // already true: still 200
+  r = await call('PATCH', '/designapi/admin/projects/PR2', { as, body: { isShow: true } }); // already true: still 200
   assert.equal(r.status, 200);
-  await call('PATCH', '/api/admin/projects/PR1', { as, body: { isShow: false } });
+  await call('PATCH', '/designapi/admin/projects/PR1', { as, body: { isShow: false } });
   assert.deepEqual(await dash(), ['PR2', 'PR4']);
 
-  assert.equal((await call('PATCH', '/api/admin/projects/NOPE', { as, body: { isShow: true } })).status, 404);
-  assert.equal((await call('PATCH', '/api/admin/projects/PR1', { as, body: { isShow: 'yes' } })).status, 400);
-  assert.equal((await call('PATCH', '/api/admin/projects/PR1', { as, body: {} })).status, 400);
+  assert.equal((await call('PATCH', '/designapi/admin/projects/NOPE', { as, body: { isShow: true } })).status, 404);
+  assert.equal((await call('PATCH', '/designapi/admin/projects/PR1', { as, body: { isShow: 'yes' } })).status, 400);
+  assert.equal((await call('PATCH', '/designapi/admin/projects/PR1', { as, body: {} })).status, 400);
 });

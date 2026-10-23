@@ -1,9 +1,10 @@
 const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+const API_PREFIX = '/designapi';
 const SESSION_KEY = 'designflow.auth';
 
 export async function apiRequest(path, options = {}) {
   const token = readToken();
-  const response = await fetch(`${API_BASE}${path}`, {
+  const response = await fetch(`${API_BASE}${API_PREFIX}${path}`, {
     ...options,
     headers: {
       ...(options.body ? { 'Content-Type': 'application/json' } : {}),
@@ -21,7 +22,7 @@ export async function apiRequest(path, options = {}) {
 }
 
 export async function login(username, password) {
-  return apiRequest('/api/auth/login', {
+  return apiRequest('/auth/login', {
     method: 'POST',
     body: JSON.stringify({ username, password }),
   });

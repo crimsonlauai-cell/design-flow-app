@@ -34,14 +34,14 @@ test('password login issues a bearer token accepted by authenticated API routes'
   const base = `http://127.0.0.1:${server.address().port}`;
 
   try {
-    const failed = await fetch(`${base}/api/auth/login`, {
+    const failed = await fetch(`${base}/designapi/auth/login`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ username: user.username, password: 'wrong password' }),
     });
     assert.equal(failed.status, 401);
 
-    const login = await fetch(`${base}/api/auth/login`, {
+    const login = await fetch(`${base}/designapi/auth/login`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ username: user.username, password: 'correct horse battery' }),
@@ -51,7 +51,7 @@ test('password login issues a bearer token accepted by authenticated API routes'
     assert.equal(session.user.displayName, user.display_name);
     assert.ok(session.token);
 
-    const me = await fetch(`${base}/api/me`, {
+    const me = await fetch(`${base}/designapi/me`, {
       headers: { authorization: `Bearer ${session.token}` },
     });
     assert.equal(me.status, 200);

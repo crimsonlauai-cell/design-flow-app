@@ -52,14 +52,14 @@ export async function fetchProjects({ status, show } = {}) {
   if (status !== undefined) query.set('status', status);
   if (show !== undefined) query.set('show', String(show));
   const qs = query.toString();
-  const { projects } = await apiRequest(`/api/projects${qs ? `?${qs}` : ''}`);
+  const { projects } = await apiRequest(`/projects${qs ? `?${qs}` : ''}`);
   return projects.map(toProject);
 }
 
 /** One project by code, whatever its status. Resolves null when there is none. */
 export async function fetchProject(projectId) {
   try {
-    const { project } = await apiRequest(`/api/projects/${encodeURIComponent(projectId)}`);
+    const { project } = await apiRequest(`/projects/${encodeURIComponent(projectId)}`);
     return toProject(project);
   } catch (e) {
     if (e.status === 404) return null;
@@ -86,11 +86,11 @@ export async function fetchManageProjects({ q, show, page, pageSize = PAGE_SIZE 
   const query = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
   if (q) query.set('q', q);
   if (show !== undefined) query.set('show', String(show));
-  return apiRequest(`/api/admin/projects?${query}`);
+  return apiRequest(`/admin/projects?${query}`);
 }
 
 export async function setProjectShown(projectId, isShow) {
-  const { project } = await apiRequest(`/api/admin/projects/${encodeURIComponent(projectId)}`, {
+  const { project } = await apiRequest(`/admin/projects/${encodeURIComponent(projectId)}`, {
     method: 'PATCH',
     body: JSON.stringify({ isShow }),
   });

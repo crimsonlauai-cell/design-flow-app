@@ -5,7 +5,7 @@ import { fileURLToPath, URL } from 'node:url';
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
   // The API reads this same root .env, so its port is known here. The browser
-  // then only ever talks to this site, and /api is forwarded to the API: no
+  // then only ever talks to this site, and /designapi is forwarded to the API: no
   // CORS, and VITE_API_URL can stay empty. `vite preview` inherits this proxy.
   const env = loadEnv(mode, process.cwd(), '');
   const api = env.API_PROXY_TARGET || `http://127.0.0.1:${env.PORT || 8787}`;
@@ -22,7 +22,7 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       port: 5175,
-      proxy: { '/api': api },
+      proxy: { '/designapi': api },
     },
     preview: {
       port: 5175,

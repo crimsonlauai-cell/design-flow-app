@@ -28,7 +28,7 @@ function App() {
       };
     }
     setCheckingSession(true);
-    apiRequest('/api/me')
+    apiRequest('/me')
       .then(({ user }) => {
         if (active) refreshUser(user);
       })

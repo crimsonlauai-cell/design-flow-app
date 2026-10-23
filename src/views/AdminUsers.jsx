@@ -15,7 +15,7 @@ export default function AdminUsers() {
   const [error, setError] = useState('');
 
   const loadUsers = useCallback(async () => {
-    const result = await apiRequest('/api/admin/users');
+    const result = await apiRequest('/admin/users');
     setUsers(result.users);
   }, []);
 
@@ -29,7 +29,7 @@ export default function AdminUsers() {
     setBusy(true);
     setError('');
     try {
-      await apiRequest('/api/admin/users', {
+      await apiRequest('/admin/users', {
         method: 'POST',
         body: JSON.stringify({ username, displayName, password, role }),
       });
