@@ -14,6 +14,7 @@ export default defineConfig(({ mode }) => {
   const hosts = (env.PREVIEW_ALLOWED_HOSTS || '').split(',').map((h) => h.trim()).filter(Boolean);
 
   return {
+    base: '/design/',
     plugins: [react()],
     resolve: {
       alias: {
