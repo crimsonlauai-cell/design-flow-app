@@ -74,7 +74,9 @@ export async function uploadDocument({ file, project, pkg, submission, stage, do
   // The size gate describes the Apps Script pipe, not Drive. Once the browser
   // uploads straight to Drive in chunks there is no whole-file-in-memory step
   // and no single giant request, so the limit simply does not apply.
-  if (!isDirectUploadConfigured()) {
+  const storage = getStorage();
+  // A provider can say it has no size ceiling (Nextcloud); otherwise the old rule applies.
+  if (storage.limitsUploadSize ?? !isDirectUploadConfigured()) {
     const size = checkUploadSize(file);
     if (size?.level === 'refuse') throw new Error(size.en);
   }
@@ -82,7 +84,7 @@ export async function uploadDocument({ file, project, pkg, submission, stage, do
   // paths. The consent popup may only open while the browser still considers
   // itself inside the click that started this — a couple of awaits beforehand
   // and it is blocked as an unsolicited popup, which is exactly what happened.
-  if (isDirectUploadConfigured() && !hasAccess()) await getAccessToken();
+  if ((storage.needsGoogleSignIn ?? isDirectUploadConfigured()) && !hasAccess()) await getAccessToken();
 
   const fileName = buildFileName({
     project,
@@ -97,7 +99,7 @@ export async function uploadDocument({ file, project, pkg, submission, stage, do
   // The FILE goes to the provider, not its base64. Only the Apps Script path
   // needs the whole thing encoded in memory, and it is the one that has to pay
   // for that — the direct route streams the file in chunks.
-  const { fileUrl } = await getStorage().uploadDocument({
+  const { fileUrl } = await storage.uploadDocument({
     file,
     fileName,
     mimeType: file.type || 'application/octet-stream',
@@ -110,6 +112,8 @@ export async function uploadDocument({ file, project, pkg, submission, stage, do
 
 /** Pull a stored document back down as a browser download. */
 export async function downloadDocument(ref, fallbackName) {
+  // A provider that can stream the file to disk itself (Nextcloud) skips the base64 copy.
+  if (await getStorage().saveDocument?.(ref, fallbackName)) return;
   const { base64, fileName, mimeType } = await getStorage().fetchDocument(ref);
   downloadBase64(base64, fileName || fallbackName, mimeType);
 }

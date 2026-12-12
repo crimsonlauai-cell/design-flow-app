@@ -183,7 +183,7 @@ export default function CleanupQueue() {
                             target="_blank"
                             rel="noreferrer"
                             className="rounded-lg p-1.5 text-slate-500 transition hover:bg-brand-light hover:text-brand"
-                            title="Open in Drive (to delete manually)"
+                            title="Open the stored file (to delete manually)"
                           >
                             <ExternalLink className="h-4 w-4" />
                           </a>

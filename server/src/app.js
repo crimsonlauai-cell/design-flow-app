@@ -5,6 +5,8 @@ import { errorHandler } from './http.js';
 import { stateRoutes } from './routes/state.js';
 import { adminRoutes } from './routes/admin.js';
 import { projectRoutes } from './routes/projects.js';
+import { fileRoutes } from './routes/files.js';
+import { createNextcloud } from './nextcloud.js';
 
 // URL prefix for every backend route; the frontend (src/lib/api.js) and the proxy (vite.config.js) must match.
 const API = '/designapi';
@@ -18,6 +20,7 @@ export function createApp({ config, db, jwks }) {
       origin: config.corsOrigins,
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'OPTIONS'],
       allowedHeaders: ['Authorization', 'Content-Type', 'X-Dev-Email', 'X-Dev-Name'],
+      exposedHeaders: ['Content-Disposition'],
     })
   );
   app.use(express.json({ limit: '20mb' }));
@@ -65,6 +68,7 @@ export function createApp({ config, db, jwks }) {
   app.get(`${API}/me`, (req, res) => res.json({ user: req.user }));
   app.use(API, stateRoutes({ db }));
   app.use(API, projectRoutes({ db }));
+  app.use(API, fileRoutes({ nextcloud: config.nextcloud ? createNextcloud(config.nextcloud) : null }));
   app.use(`${API}/admin`, adminRoutes({ db, auth }));
 
   app.use(API, (req, res) => res.status(404).json({ error: 'Not found.' }));

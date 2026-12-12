@@ -28,6 +28,17 @@ export function loadConfig(env = process.env) {
     corsOrigins: list(env.CORS_ORIGINS || 'http://localhost:5175'),
     authMode,
     tokenSecret: env.AUTH_TOKEN_SECRET || '',
+    // File storage. All three of URL, user and password must be set, otherwise
+    // the /files routes answer 503 and the frontend keeps using Google Drive.
+    nextcloud:
+      env.NEXT_CLOUD_URL && env.NEXT_CLOUD_USERNAME && env.NEXT_CLOUD_PASSWORD
+        ? {
+            url: env.NEXT_CLOUD_URL,
+            user: env.NEXT_CLOUD_USERNAME,
+            password: env.NEXT_CLOUD_PASSWORD,
+            root: env.NEXT_CLOUD_MAIN_FOLDER || 'DesignFlow',
+          }
+        : null,
     tenantId: env.M365_TENANT_ID || '',
     apiClientId: env.M365_API_CLIENT_ID || '',
     db: {

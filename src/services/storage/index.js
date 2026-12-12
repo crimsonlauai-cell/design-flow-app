@@ -1,5 +1,6 @@
 import { GoogleDriveProvider } from './GoogleDriveProvider';
 import { LocalProvider } from './LocalProvider';
+import { NextcloudProvider } from './NextcloudProvider';
 
 // ---------------------------------------------------------------------------
 // Storage factory. Selects the remote Drive provider when a GAS URL is
@@ -19,9 +20,11 @@ export function getStorage() {
   const apiUrl = import.meta.env.VITE_GAS_API_URL;
   const rootFolderId = import.meta.env.VITE_DRIVE_ROOT_FOLDER_ID;
 
-  _provider = isConfigured(apiUrl)
-    ? new GoogleDriveProvider({ apiUrl, rootFolderId })
-    : new LocalProvider();
+  // VITE_FILE_STORAGE=nextcloud sends new files to Nextcloud. Records that still
+  // point at Google Drive keep opening, so nothing has to be migrated.
+  const Remote = import.meta.env.VITE_FILE_STORAGE === 'nextcloud' ? NextcloudProvider : GoogleDriveProvider;
+
+  _provider = isConfigured(apiUrl) ? new Remote({ apiUrl, rootFolderId }) : new LocalProvider();
 
   return _provider;
 }

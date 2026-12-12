@@ -11,6 +11,7 @@ import HelpTip from './HelpTip';
 import UploadProgress from './UploadProgress';
 import { draftProgress, slipLabel } from '../lib/targets';
 import { isDirectUploadConfigured } from '../services/storage/driveDirect';
+import { getStorage } from '../services/storage';
 
 // ---------------------------------------------------------------------------
 // Dual-window uploader. Report and Drawings are ALWAYS two separate windows
@@ -329,7 +330,9 @@ export default function VersionedUpload({
   // issued on one day is uploaded as several files.
   const [lastKeyDate, setLastKeyDate] = useState({});
   const [progress, setProgress] = useState(null);
-  const directUpload = isDirectUploadConfigured();
+  // Only the Apps Script pipe has a size ceiling; Nextcloud and direct-to-Drive do not.
+  const storage = getStorage();
+  const directUpload = !(storage.limitsUploadSize ?? !isDirectUploadConfigured());
 
   const stageFile = (docType, patch) =>
     setStaged((s) => ({
