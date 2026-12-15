@@ -12,7 +12,7 @@
 //   2. VITE_AI_ENDPOINT                      — set per deployment at build time
 //   3. http://127.0.0.1:11434                — local development
 //
-// This is a SEPARATE knob from VITE_GAS_API_URL. Pointing the app at a remote
+// This is a SEPARATE knob from the storage backend. Pointing the app at a remote
 // model does not, and must not, also point it at the real Drive and Sheet.
 // ---------------------------------------------------------------------------
 

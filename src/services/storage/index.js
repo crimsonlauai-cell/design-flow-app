@@ -1,28 +1,17 @@
-import { GoogleDriveProvider } from './GoogleDriveProvider';
+import { ApiProvider } from './ApiProvider';
 import { LocalProvider } from './LocalProvider';
 
 // ---------------------------------------------------------------------------
-// Storage factory. Selects the remote Drive provider when a GAS URL is
-// configured, otherwise falls back to Local. A single instance is shared app-
-// wide so the rest of the code never touches provider construction.
+// Storage factory. The Design Flow API (MySQL + Nextcloud) unless the build
+// explicitly asks for browser-only Local mode (VITE_STORAGE_MODE=local). A
+// single instance is shared app-wide so nothing else constructs a provider.
 // ---------------------------------------------------------------------------
-
-function isConfigured(url) {
-  return !!url && !url.includes('YOUR_DEPLOYMENT_ID');
-}
 
 let _provider = null;
 
 export function getStorage() {
   if (_provider) return _provider;
-
-  const apiUrl = import.meta.env.VITE_GAS_API_URL;
-  const rootFolderId = import.meta.env.VITE_DRIVE_ROOT_FOLDER_ID;
-
-  _provider = isConfigured(apiUrl)
-    ? new GoogleDriveProvider({ apiUrl, rootFolderId })
-    : new LocalProvider();
-
+  _provider = import.meta.env.VITE_STORAGE_MODE === 'local' ? new LocalProvider() : new ApiProvider();
   return _provider;
 }
 

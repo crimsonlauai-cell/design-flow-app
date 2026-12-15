@@ -18,10 +18,11 @@ When a skill mentions a role ("apply the AFK-ready triage label"), use the right
 Three kinds of work in this project cannot be finished by an agent alone, and an issue that
 depends on any of them is `ready-for-human` no matter how well specified it is:
 
-- **Anything that writes to the live Google Drive or Sheet.** The backend is the user's real
-  production data — there is no test tenant. An agent may read it, never seed it.
-- **Apps Script deployment.** A scope change needs a NEW deployment, not an update, and only
-  the account owner can do that.
+- **Anything on the 用家體驗場 test server.** Deploying the site or API, running SQL in
+  phpMyAdmin, and anything over SSH needs the user's own password and their go-ahead for
+  each step (docs/TESTENV.md).
+- **Anything that needs IT.** New ports or paths, PM2 conflicts, and the UAT/PROD handover
+  on the 15th/28th update days.
 - **Print output.** A4 pagination can only be judged in Chrome's print preview by a person
   looking at it.
 

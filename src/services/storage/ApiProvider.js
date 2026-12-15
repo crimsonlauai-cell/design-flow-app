@@ -1,0 +1,115 @@
+import axios from 'axios';
+import { StorageProvider } from './StorageProvider';
+import { useStore } from '../../store/useStore';
+
+// ---------------------------------------------------------------------------
+// ApiProvider — the Design Flow API (server/): state documents in MySQL, files
+// in Nextcloud. The browser only ever talks to /designapi on its own site; the
+// database and Nextcloud logins stay on the server.
+// ---------------------------------------------------------------------------
+
+export const API_BASE = '/designapi';
+
+const http = axios.create({ baseURL: API_BASE, timeout: 30000 });
+
+/** The API answers {status:'error', message}; surface that, not "Request failed with status code 502". */
+function reason(e) {
+  return e?.response?.data?.message || e?.message || String(e);
+}
+
+function bytesToBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+export class ApiProvider extends StorageProvider {
+  constructor() {
+    super();
+    /** key -> in-flight loadState promise, so duplicates share one request. */
+    this._inflight = new Map();
+  }
+
+  get name() {
+    return 'Design Flow API';
+  }
+
+  get isRemote() {
+    return true;
+  }
+
+  async uploadDocument({ file, base64, fileName, mimeType, folderPath = [], onProgress }) {
+    const body = file || new Blob([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], { type: mimeType });
+    try {
+      const res = await http.put('/files', body, {
+        params: { folder: JSON.stringify(folderPath), name: fileName },
+        headers: { 'Content-Type': mimeType || 'application/octet-stream' },
+        timeout: 0, // a large drawing set over a slow line can take minutes; progress shows it is alive
+        onUploadProgress: (e) => {
+          if (e.total) onProgress?.(Math.min(99, Math.round((e.loaded / e.total) * 100)), 1);
+        },
+      });
+      onProgress?.(100, 1);
+      return { fileUrl: res.data.fileUrl, fileId: res.data.fileId };
+    } catch (e) {
+      throw new Error(`Could not upload "${fileName}": ${reason(e)}. Nothing was saved — the file is still staged.`);
+    }
+  }
+
+  async fetchDocument(ref) {
+    try {
+      // `ref` is the fileUrl the API handed out: /designapi/files?path=[…]
+      const res = await axios.get(ref, { responseType: 'arraybuffer', timeout: 0 });
+      const path = JSON.parse(new URL(ref, window.location.origin).searchParams.get('path') || '[]');
+      return {
+        base64: bytesToBase64(res.data),
+        fileName: path[path.length - 1] || 'download',
+        mimeType: res.headers['content-type'] || 'application/octet-stream',
+      };
+    } catch (e) {
+      throw new Error(`Could not fetch the file: ${reason(e)}`);
+    }
+  }
+
+  async saveState(key, stateData) {
+    try {
+      const author = useStore.getState().currentUser || '';
+      const res = await http.put('/state', { key, stateData, author });
+      return res.data;
+    } catch (e) {
+      throw new Error(`Could not save (${key}): ${reason(e)}`);
+    }
+  }
+
+  async loadStates(keys) {
+    const wanted = [...new Set(keys.filter(Boolean))];
+    if (!wanted.length) return {};
+    try {
+      const res = await http.post('/states', { keys: wanted });
+      return res.data.states || {};
+    } catch (e) {
+      throw new Error(`Could not load ${wanted.length} records: ${reason(e)}`);
+    }
+  }
+
+  async loadState(key) {
+    const pending = this._inflight.get(key);
+    if (pending) return pending;
+    const p = http
+      .get('/state', { params: { key } })
+      .then((res) => {
+        if (res.data.status === 'success') return res.data.stateData ?? null;
+        if (res.data.status === 'not_found') return null;
+        // Anything else is not an answer. Reading it as "empty" would let the next
+        // save write that emptiness over real data.
+        throw new Error('unrecognisable response');
+      })
+      .catch((e) => {
+        throw new Error(`Could not load (${key}): ${reason(e)}`);
+      })
+      .finally(() => this._inflight.delete(key));
+    this._inflight.set(key, p);
+    return p;
+  }
+}

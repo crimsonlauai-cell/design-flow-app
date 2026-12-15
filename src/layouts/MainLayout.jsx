@@ -221,10 +221,9 @@ export default function MainLayout({ children }) {
             <div className="text-xs leading-relaxed text-amber-900">
               <strong className="block text-sm">Local Mode — no database connected</strong>
               Every entry and file is being kept in <strong>this browser only</strong> (localStorage / IndexedDB).
-              Nothing is written to Google Drive or the Sheets database, and nobody else can see it. Deploy{' '}
-              <code className="rounded bg-amber-100 px-1 py-0.5 font-mono">gas/Code.gs</code> as a Web App and set{' '}
-              <code className="rounded bg-amber-100 px-1 py-0.5 font-mono">VITE_GAS_API_URL</code> in{' '}
-              <code className="rounded bg-amber-100 px-1 py-0.5 font-mono">.env</code> to switch to real storage.
+              Nothing reaches the Design Flow API, MySQL or Nextcloud, and nobody else can see it. This build was made
+              with <code className="rounded bg-amber-100 px-1 py-0.5 font-mono">VITE_STORAGE_MODE=local</code>; leave it
+              blank to use the API.
             </div>
           </div>
         </div>

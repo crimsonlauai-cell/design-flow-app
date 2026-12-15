@@ -4,8 +4,10 @@ Engineering Submission Lifecycle & SLA Management platform — tracks a design s
 from internal draft, through the consultant, to statutory approval, and produces the
 ISO 9001 audit documents that go with it.
 
-React + Vite + Tailwind + Zustand on the front; a Google Apps Script Web App backed by
-Google Sheets (state) and Google Drive (files) behind the `StorageProvider` abstraction.
+React + Vite + Tailwind + Zustand on the front; a Node.js (Express) API in `server/` that keeps
+state documents in MySQL and files in Nextcloud, behind the `StorageProvider` abstraction.
+It runs on CKW IT's 用家體驗場 test server — read `docs/TESTENV.md` before any deploy,
+database, server or Git-branch work.
 
 ## Orientation
 
@@ -14,17 +16,30 @@ Google Sheets (state) and Google Drive (files) behind the `StorageProvider` abst
   approval record).
 - `src/lib/` — pure logic: SLA maths, PDF/Office text extraction, local-model summarising,
   signatories, dashboard metrics. Prefer putting logic here over inside a component.
-- `src/services/storage/` — the only place that knows whether files live in Drive, a DMS,
-  or IndexedDB. Nothing above it should care.
-- `gas/Code.gs` — the Apps Script Web App (deploy separately; a scope change needs a NEW
-  deployment, not an update).
+- `src/services/storage/` — the only place that knows whether data goes to the API
+  (`ApiProvider`) or stays in the browser (`LocalProvider`). Nothing above it should care.
+- `server/` — the API. Every route is under `/designapi`; it listens on 127.0.0.1 only.
+  `npm test` in `server/` runs it end to end against a fake Nextcloud.
+- `sql/` — every database change, as `YYYYMMDD_what.sql`. IT replays these on UAT/PROD.
 
-Setup: copy `.env.template` to `.env` and fill in the two values.
+Setup: copy `.env.example` to `.env` (front end) and `server/.env.example` to `server/.env` (API).
+
+## Test-environment rules (from IT's 用家體驗場 guide)
+
+- Never read, print or commit a real `.env` value, password, token or key. The front-end
+  `.env` holds no secrets at all — everything in it is public in the bundle.
+- Branches: work on `feature/*` cut from `main`; never edit `main` or `test` directly;
+  never merge `test` into anything. Commit, push, merge and tag each need the user's OK.
+- The front end calls `/designapi/...` only — never `http://localhost:…`. Vite `base` is `/design/`.
+- The API port comes from `PORT` in `server/.env`, never hard-coded.
+- Database changes: a `.sql` file in `sql/` every time; `UPDATE`/`DELETE` always with `WHERE`.
+- Server: no `sudo`, `npm install -g`, `pm2 startup`, `pm2 delete` or any PM2 `all` command.
+  SSH/scp that need a password are run by the user, not by the agent.
 
 ## House rules that have already cost us once
 
 - **Nothing persists until the user presses Save.** Choosing a file only stages it; a
-  mis-picked file must leave no trace in Drive or the record stream.
+  mis-picked file must leave no trace in Nextcloud or the record stream.
 - **A green `npm run build` does not prove the app renders.** Missing imports and render
   loops only fail at runtime — always load the page before claiming a change works.
 - **Vite HMR silently keeps the old module when a mid-edit reload fails.** If a change
@@ -45,5 +60,5 @@ Single-context — `CONTEXT.md` and `docs/adr/` at the repo root. See `docs/agen
 ### Triage labels
 
 Canonical triage roles map to our label strings in `docs/agents/triage-labels.md`, which also
-lists what forces an issue to `ready-for-human` here (live Drive writes, Apps Script
-deployment, print output).
+lists what forces an issue to `ready-for-human` here (server deploys, database changes,
+print output).

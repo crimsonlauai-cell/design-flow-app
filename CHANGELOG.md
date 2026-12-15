@@ -19,6 +19,12 @@ archived, read-only.
 
 ## [Unreleased]
 
+- Moved to the CKW IT 用家體驗場 architecture: a Node.js API (`server/`, routes under
+  `/designapi`) keeps state documents in MySQL and files in Nextcloud. Google Apps Script,
+  Google Drive, the browser-direct Drive upload and the Cloudflare deployment are gone.
+  Site served under `/design/`. New `sql/` folder for database changes; `docs/TESTENV.md`.
+- `.env.example` (front end) and `server/.env.example` (API) replace `.env.template`.
+
 - Design Calendar (`/#/calendar`, Design Team and Admin only): targets, 入則,
   statutory deadlines and authority outcomes of every submission on a month grid,
   with a next-30-days list. Read-only, derived from the record streams.

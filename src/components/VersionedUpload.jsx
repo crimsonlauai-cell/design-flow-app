@@ -10,7 +10,6 @@ import { todayISO } from '../lib/dates';
 import HelpTip from './HelpTip';
 import UploadProgress from './UploadProgress';
 import { draftProgress, slipLabel } from '../lib/targets';
-import { isDirectUploadConfigured } from '../services/storage/driveDirect';
 
 // ---------------------------------------------------------------------------
 // Dual-window uploader. Report and Drawings are ALWAYS two separate windows
@@ -329,7 +328,6 @@ export default function VersionedUpload({
   // issued on one day is uploaded as several files.
   const [lastKeyDate, setLastKeyDate] = useState({});
   const [progress, setProgress] = useState(null);
-  const directUpload = isDirectUploadConfigured();
 
   const stageFile = (docType, patch) =>
     setStaged((s) => ({
@@ -426,15 +424,6 @@ export default function VersionedUpload({
         ))}
       </div>
 
-      {allowed && !directUpload && (
-        <p className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-800">
-          Large files will fail: uploads are going through Apps Script, which holds the whole file in
-          memory and drops requests for minutes at a time. Set VITE_GOOGLE_CLIENT_ID to upload straight
-          to Drive.
-          <br />
-          大檔案將無法上傳：目前經 Apps Script 傳送，該途徑須將整份檔案載入記憶體，且會間歇性中斷數分鐘。
-        </p>
-      )}
 
       {allowed && (
         <div className="mt-5 flex flex-wrap items-center justify-end gap-3 border-t border-white/60 pt-4">

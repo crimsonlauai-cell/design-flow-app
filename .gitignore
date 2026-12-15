@@ -4,7 +4,9 @@ dist-ssr
 dist-beta
 *.local
 .env
-.env.*.local
+.env.*
+!.env.example
+build
 
 # Editor
 .vscode/*
@@ -20,7 +22,3 @@ dist-beta
 .DS_Store
 Thumbs.db
 .gstack/
-.env.qa
-
-# Real build values live in the Cloudflare build settings, never in Git
-.env.production
