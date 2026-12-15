@@ -17,6 +17,12 @@ archived, read-only.
 - To release: bump `package.json`, add a section below, commit, then tag the commit
   `vX.Y.Z` and push the tag (`git tag -a v1.0.1 -m "..." && git push origin v1.0.1`).
 
+## [Unreleased]
+
+- Design Calendar (`/#/calendar`, Design Team and Admin only): targets, 入則,
+  statutory deadlines and authority outcomes of every submission on a month grid,
+  with a next-30-days list. Read-only, derived from the record streams.
+
 ## [1.0.0] — 2026-12-15
 
 - First version in the new public repo, with history cleaned of `.env.production`.

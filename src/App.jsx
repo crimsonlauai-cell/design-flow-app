@@ -7,6 +7,7 @@ import Dashboard from './views/Dashboard';
 import ProjectDetail from './views/ProjectDetail';
 import SubmissionView from './views/SubmissionView';
 import CleanupQueue from './views/CleanupQueue';
+import DesignCalendar from './views/DesignCalendar';
 // The audit generator reads uploaded material to fill the Design Change sheets,
 // so it carries pdf.js. Split out of the initial download.
 const AuditView = lazy(() => import('./views/AuditView'));
@@ -23,6 +24,7 @@ function App() {
       <MainLayout>
         <Routes>
           <Route path="/" element={<Dashboard />} />
+          <Route path="/calendar" element={<DesignCalendar />} />
           <Route path="/project/:projectId" element={<ProjectDetail />} />
           <Route
             path="/project/:projectId/audit"
