@@ -3,6 +3,7 @@ import { UserPlus, Loader2, ShieldCheck } from 'lucide-react';
 import { useStore } from '../store/useStore';
 import { SELECTABLE_ROLES, normaliseName, joinRoster, writeIdentity } from '../lib/identity';
 import { Button, Input, Select } from './ui';
+import { APP_NAME, APP_VERSION } from '../lib/appInfo';
 
 // ---------------------------------------------------------------------------
 // First visit: say who you are, and you are in. No approval, no password.
@@ -44,8 +45,8 @@ export default function IdentityGate() {
             <UserPlus className="h-5 w-5" />
           </span>
           <div>
-            <h1 className="text-lg font-bold text-slate-800">Welcome to Design Flow</h1>
-            <p className="text-xs text-slate-500">歡迎使用 Design Flow</p>
+            <h1 className="text-lg font-bold text-slate-800">Welcome to {APP_NAME}</h1>
+            <p className="text-xs text-slate-500">歡迎使用 {APP_NAME} · v{APP_VERSION}</p>
           </div>
         </div>
 

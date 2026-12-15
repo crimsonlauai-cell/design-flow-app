@@ -8,6 +8,7 @@ import { isLocalMode } from '../services/storage';
 import ConfirmHost from '../components/ConfirmHost';
 import logo from '../../Resource/Company Logo/logo.jpg';
 import HelpTip from '../components/HelpTip';
+import { APP_NAME, APP_VERSION } from '../lib/appInfo';
 
 // Who you are, and what role you are exercising.
 //
@@ -170,6 +171,12 @@ export default function MainLayout({ children }) {
           </Link>
 
           <nav className="hidden items-center gap-1 md:flex">
+            <span
+              className="mr-2 rounded-full bg-brand-light px-2.5 py-1 text-[11px] font-semibold text-brand"
+              title={`${APP_NAME} v${APP_VERSION}`}
+            >
+              {APP_NAME} · v{APP_VERSION}
+            </span>
             <Link
               to="/"
               className="flex items-center gap-1.5 rounded-full px-3 py-2 text-sm font-medium text-slate-600 hover:bg-white/70"
