@@ -1,24 +1,24 @@
-# Changelog — Design Flow 2
+# Changelog — Design Flow
 
-This repo (`crimsonlauai-cell/design-flow-app`) is **Design Flow 2**. The earlier
-generation, `crimsonlauai-cell/Design-Flow` (v0.x), is archived and read-only.
+This repo (`crimsonlauai-cell/design-flow-app`) holds **Design Flow v1.x**. Everything
+before it — the private repo `crimsonlauai-cell/Design-Flow` — counts as **v0** and is
+archived, read-only.
 
 ## Versioning
 
-[Semantic Versioning](https://semver.org/): `MAJOR.MINOR.PATCH`, with a pre-release
-tag while the app is not yet in UAT.
+[Semantic Versioning](https://semver.org/): `MAJOR.MINOR.PATCH`.
 
-- The single source of truth is `version` in `package.json`. The header badge and
-  the welcome screen read it at build time, so what users see always matches.
-- Pre-release stages: `2.0.0-alpha.N` (internal changes) → `2.0.0-beta.N` (UAT) →
-  `2.0.0` (production).
+- The single source of truth is `version` in `package.json`. The browser tab title,
+  the header badge and the welcome screen read it at build time, so what users see
+  always matches.
+- MAJOR for a change that breaks stored data or the Apps Script contract, MINOR for a
+  new feature, PATCH for a fix. Pre-releases may use `-beta.N` (e.g. `1.1.0-beta.1`
+  for UAT).
 - To release: bump `package.json`, add a section below, commit, then tag the commit
-  `vX.Y.Z` (e.g. `git tag v2.0.0-alpha.2 && git push origin v2.0.0-alpha.2`).
-- MAJOR for a change that breaks stored data or the Apps Script contract, MINOR for
-  a new feature, PATCH for a fix.
+  `vX.Y.Z` and push the tag (`git tag -a v1.0.1 -m "..." && git push origin v1.0.1`).
 
-## [2.0.0-alpha.1] — 2026-12-15
+## [1.0.0] — 2026-12-15
 
-- Design Flow 2 begins: new public repo with history cleaned of `.env.production`.
+- First version in the new public repo, with history cleaned of `.env.production`.
   Build-time values now live in the Cloudflare build variables.
-- Version shown in the header and on the welcome screen; title reads "Design Flow 2".
+- Version shown in the tab title, the header and the welcome screen.

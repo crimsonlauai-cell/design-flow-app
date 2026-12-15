@@ -7,7 +7,12 @@ const { version } = JSON.parse(readFileSync(new URL('./package.json', import.met
 
 // https://vitejs.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    // Puts the version into the browser tab title, so v1 and the archived v0
+    // can be told apart at a glance.
+    { name: 'app-version-title', transformIndexHtml: (html) => html.replaceAll('%APP_VERSION%', version) },
+  ],
   define: {
     __APP_VERSION__: JSON.stringify(version),
   },
