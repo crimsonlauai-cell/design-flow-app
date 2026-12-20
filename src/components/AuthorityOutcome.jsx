@@ -3,7 +3,6 @@ import clsx from 'clsx';
 import {
   Gavel,
   UploadCloud,
-  Download,
   Loader2,
   Flag,
   CheckCircle2,
@@ -15,7 +14,7 @@ import {
   Save,
   X,
   Stamp,
-} from 'lucide-react';
+  } from 'lucide-react';
 import {
   RECORD_TYPES,
   DOC_TYPES,
@@ -26,8 +25,8 @@ import {
   createVersionRecord,
 } from '../models/schema';
 import { useStore } from '../store/useStore';
-import { uploadDocument, downloadDocument } from '../lib/upload';
-import { can, ACTIONS, ownsRecord } from '../lib/permissions';
+import { uploadDocument } from '../lib/upload';
+import { can, ACTIONS, canChangeRecord } from '../lib/permissions';
 import { approvalProgress, slipLabel } from '../lib/targets';
 import { computeStatutoryDeadline } from '../lib/sla';
 import { todayISO } from '../lib/dates';
@@ -35,6 +34,7 @@ import { Badge, Button, EmptyState, GlassCard, Input, Select, TextArea } from '.
 import RecordActions from './RecordActions';
 import UploadProgress from './UploadProgress';
 import VersionedUpload from './VersionedUpload';
+import FileActions from './FileActions';
 // Loaded only when opened. It pulls in pdf.js to read the uploaded PDFs, which
 // is the single largest thing in the build — no reason every visitor downloads
 // it before they have opened anything.
@@ -75,7 +75,7 @@ function OutcomeUpload({ project, pkg, submission, docType, label, icon: Icon, r
   const currentUser = useStore((s) => s.currentUser);
   const appendRecord = useStore((s) => s.appendRecord);
   const updateRecord = useStore((s) => s.updateRecord);
-  const flagRecord = useStore((s) => s.flagRecord);
+  const deleteRecord = useStore((s) => s.deleteRecord);
   const inputRef = useRef(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -197,7 +197,7 @@ function OutcomeUpload({ project, pkg, submission, docType, label, icon: Icon, r
       {error && <p className="mt-2 text-center text-xs text-status-red">{error}</p>}
       <div className="mt-3 space-y-2">
         {docs.map((r, i) => {
-          const owned = ownsRecord(role, currentUser, r);
+          const owned = canChangeRecord(role, currentUser, r);
           const isEditing = editing?.id === r.id;
           return (
             <div key={r.id} className="rounded-lg bg-white/70 px-3 py-2">
@@ -221,17 +221,11 @@ function OutcomeUpload({ project, pkg, submission, docType, label, icon: Icon, r
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
-                  <button
-                    onClick={() => downloadDocument(r.fileUrl, r.fileName)}
-                    className="rounded-lg p-1.5 text-slate-500 transition hover:bg-brand-light hover:text-brand"
-                    title="Download"
-                  >
-                    <Download className="h-4 w-4" />
-                  </button>
+                  <FileActions fileUrl={r.fileUrl} fileName={r.fileName} />
                   {owned && (
                     <RecordActions
                       onEdit={() => setEditing({ id: r.id, note: r.note || '', keyDate: r.keyDate || '' })}
-                      onDelete={() => flagRecord(project.id, pkg.id, submission.id, r.id)}
+                      onDelete={() => deleteRecord(project.id, pkg.id, submission.id, r.id)}
                     />
                   )}
                 </div>

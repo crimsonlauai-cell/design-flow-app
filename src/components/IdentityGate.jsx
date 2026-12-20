@@ -86,10 +86,10 @@ export default function IdentityGate() {
         </Button>
 
         <p className="mt-5 border-t border-white/60 pt-4 text-[11px] leading-relaxed text-slate-500">
-          Your name marks everything you upload, and you can only edit or delete your own entries —
-          so please use your real name.
+          Your name marks everything you upload and every change you make, so colleagues can see who did
+          what — please use your real name.
           <br />
-          你的姓名會標示於你上傳的所有內容，而你只能修改或刪除自己的紀錄，請使用真實姓名。
+          你的姓名會標示於你上傳及修改的所有內容，讓同事知道由誰處理，請使用真實姓名。
         </p>
       </form>
     </div>

@@ -9,28 +9,27 @@ import { todayISO } from '../lib/dates';
 
 // ----- Roles & permissions --------------------------------------------------
 
+// The role set SCL fixed on 2026-12-21. When the platform is wired to the
+// company HR system these become permission GROUPS, so the names are kept
+// exactly as agreed. Rules live in lib/permissions.js.
 export const ROLES = {
-  MANAGEMENT: 'Management',
+  GENERAL: 'General',
   DESIGN: 'Design Team',
-  REVIEWER: 'Internal Reviewer',
+  SITE: 'Site Management',
+  MANAGEMENT: 'Management',
   ADMIN: 'System Admin',
 };
 
-// Internal reviewer sub-departments (comment-only during Internal Review).
-export const REVIEWER_DEPARTMENTS = ['QS', 'Tender', 'Procurement', 'Site Team'];
+/**
+ * Retired role. Old records still carry it as written — the record stream is
+ * the audit trail and is never rewritten — and a tester whose browser still
+ * remembers it is moved to General (lib/identity.js).
+ */
+export const LEGACY_REVIEWER_ROLE = 'Internal Reviewer';
 
-export const ROLE_CAPABILITIES = {
-  [ROLES.MANAGEMENT]: { readOnly: true, dashboard: true },
-  [ROLES.DESIGN]: {
-    manageSubmissions: true,
-    upload: true,
-    reply: true,
-    editDeadline: true, // requires reason (see DeadlineChange)
-    recordCompletionDate: true,
-  },
-  [ROLES.REVIEWER]: { commentInternalReview: true },
-  [ROLES.ADMIN]: { all: true },
-};
+// Optional "department" on an Internal Review comment: the angle the comment
+// comes from, separate from the role (which only says what one may do).
+export const REVIEWER_DEPARTMENTS = ['QS', 'Tender', 'Procurement', 'Site Team', 'Others'];
 
 // ----- Stages ---------------------------------------------------------------
 
@@ -207,19 +206,50 @@ export function createVersionRecord({ author, role, stage, docType, version, fil
   };
 }
 
-export function createIncomingRecord({ author, role, provider, channel, fileName, fileUrl, receivedDate, remark }) {
+export function createIncomingRecord({
+  author,
+  role,
+  provider,
+  channel,
+  fileName,
+  fileUrl,
+  receivedDate,
+  remark,
+  mail,
+  attachments,
+}) {
   return {
     ...envelope(RECORD_TYPES.INCOMING, { author, role }),
     stage: STAGES.DESIGN,
     docType: DOC_TYPES.INCOMING,
-    provider, // Client / Consultant / Main Contractor / Site Team
+    // Client / Consultant / Main Contractor / Site Team — or, for anything
+    // logged through the Email tab, the company or department name itself.
+    provider,
     channel: channel || '', // how it arrived: Whatsapp / Email / DMS / By Hand/USB / free text
     fileName,
     fileUrl,
     receivedDate: receivedDate || todayISO(),
     remark: remark || '', // optional free-text note for this material
+    // Email tab only (SCL, 2026-12-20: one mail = one entry, one remark).
+    // `mail` holds its headers, kept for duplicate checks and later lookup.
+    // `attachments` are the files saved out of it, shown folded under the
+    // mail: [{ fileName, fileUrl, originalName, size }]. They are not entries
+    // of their own, so deleting the mail deletes them with it.
+    ...(mail ? { mail } : {}),
+    ...(attachments?.length ? { attachments } : {}),
   };
 }
+
+/** The header facts stored on a mail record. */
+export const mailMeta = (m) => ({
+  messageId: m.messageId || '',
+  subject: m.subject || '',
+  from: m.from || null,
+  to: m.to || [],
+  cc: m.cc || [],
+  sentAt: m.sentAt || '',
+  format: m.format || '',
+});
 
 export function createCommentRecord({ author, role, stage, source, channel, content, linkedVersion, attachments, authority }) {
   return {

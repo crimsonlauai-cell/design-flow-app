@@ -15,7 +15,7 @@ import clsx from 'clsx';
 import { useStore, submissionKeyOf } from '../../store/useStore';
 import { can, ACTIONS } from '../../lib/permissions';
 import { ROLES } from '../../models/schema';
-import { downloadDocument } from '../../lib/upload';
+import { openDocument } from '../../lib/upload';
 import { REPORT_SHEET, normalizeRegister } from '../../models/outgoingRegister';
 import {
   DESIGN_CHANGE_SECTIONS,
@@ -37,6 +37,7 @@ import { summariseMaterial, modelAvailable } from '../../lib/summarise';
 import { Badge, Button, EmptyState } from '../ui';
 import PrintableSheet from './PrintableSheet';
 import HelpTip from '../HelpTip';
+import { ShareLinkButton } from '../FileActions';
 
 // ---------------------------------------------------------------------------
 // Design Quality Plan — Design Change page, one per submission. Says WHY the
@@ -47,11 +48,7 @@ import HelpTip from '../HelpTip';
 const cellInput =
   'w-full bg-sky-50 px-1.5 py-1 text-[12px] outline-none focus:bg-sky-100 disabled:opacity-60';
 
-function openFile(fileUrl, fileName) {
-  if (!fileUrl) return;
-  if (/^https?:\/\//i.test(fileUrl)) window.open(fileUrl, '_blank', 'noopener');
-  else downloadDocument(fileUrl, fileName);
-}
+const openFile = (fileUrl, fileName) => openDocument(fileUrl, fileName);
 
 function FileLink({ label, fileUrl, fileName }) {
   if (!fileUrl) return <span className="text-slate-500">{label}</span>;
@@ -64,6 +61,16 @@ function FileLink({ label, fileUrl, fileName }) {
       {label}
       <FileDown className="h-3 w-3" />
     </button>
+  );
+}
+
+/** A file link plus its 🔗 copy-share button (Design Team only). */
+function FileLinkShare(props) {
+  return (
+    <span className="inline-flex items-center gap-0.5">
+      <FileLink {...props} />
+      <ShareLinkButton fileUrl={props.fileUrl} small />
+    </span>
   );
 }
 
@@ -91,7 +98,7 @@ export default function DesignChangeSheet({ project, pkg, submission, pageNo, pa
   const [savedTick, setSavedTick] = useState(false);
   const [dirty, setDirty] = useState(false);
   // Reading the incoming materials is on demand — it opens real files and calls
-  // the local model, so it never runs just because the page was opened.
+  // the AI model, so it never runs just because the page was opened.
   const [reading, setReading] = useState(false);
   const [readProgress, setReadProgress] = useState('');
   const [readReport, setReadReport] = useState(null); // [{ fileName, summary, skipped }]
@@ -203,7 +210,7 @@ export default function DesignChangeSheet({ project, pkg, submission, pageNo, pa
 
   /**
    * Open each incoming design material, read what it actually says, and let the
-   * local model turn it into the one-line "why" this page needs. Formats that
+   * AI model turn it into the one-line "why" this page needs. Formats that
    * cannot be read usefully are reported as skipped rather than guessed at.
    */
   const readMaterials = async () => {
@@ -244,7 +251,7 @@ export default function DesignChangeSheet({ project, pkg, submission, pageNo, pa
             record: rec,
             fileName: rec.fileName,
             summary,
-            skipped: haveModel ? null : 'Local model not running — text was read but not summarised',
+            skipped: haveModel ? null : 'AI model not reachable — text was read but not summarised',
           });
         } catch (e) {
           items.push({ record: rec, fileName: rec.fileName, skipped: e.message, summary: rec.remark || '' });
@@ -326,7 +333,7 @@ export default function DesignChangeSheet({ project, pkg, submission, pageNo, pa
         <p className="no-print mx-5 mt-4 text-[11px] leading-relaxed text-slate-500">
           <strong>Read materials with AI</strong> opens this submission's Stage 1 incoming design materials — Word,
           Excel, PDF and saved mail — reads what they say, and writes a short description of each into the table
-          below. It runs on the local model, so nothing leaves this machine.
+          below. It uses the company's own AI model (Qwen, run by IT), so nothing goes to an outside AI service.
         </p>
       )}
 
@@ -352,7 +359,7 @@ export default function DesignChangeSheet({ project, pkg, submission, pageNo, pa
           <p className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-slate-700">
             <Sparkles className="h-3.5 w-3.5 text-brand" />
             Read {readReport.items.length} material(s)
-            {!readReport.model && <Badge tone="amber">local model not running</Badge>}
+            {!readReport.model && <Badge tone="amber">AI model not reachable</Badge>}
           </p>
           <ul className="space-y-1">
             {readReport.items.map((it, i) => (
@@ -460,7 +467,7 @@ export default function DesignChangeSheet({ project, pkg, submission, pageNo, pa
                         />
                         {r.incomingRef?.fileUrl && (
                           <div className="px-1.5 pb-1">
-                            <FileLink
+                            <FileLinkShare
                               label={r.incomingRef.fileName?.slice(0, 26) || 'Open file'}
                               fileUrl={r.incomingRef.fileUrl}
                               fileName={r.incomingRef.fileName}
@@ -496,7 +503,7 @@ export default function DesignChangeSheet({ project, pkg, submission, pageNo, pa
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span>Drawings refer to Register_Dwg. Issue No. :</span>
                   {dwgIssue ? (
-                    <FileLink label={dwgIssue.no} fileUrl={dwgIssue.fileUrl} fileName={dwgIssue.fileName} />
+                    <FileLinkShare label={dwgIssue.no} fileUrl={dwgIssue.fileUrl} fileName={dwgIssue.fileName} />
                   ) : (
                     <Badge tone="amber">not in register yet</Badge>
                   )}
@@ -504,7 +511,7 @@ export default function DesignChangeSheet({ project, pkg, submission, pageNo, pa
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span>Calculation refer to Register_Cal. Issue No. :</span>
                   {calIssue ? (
-                    <FileLink label={calIssue.no} fileUrl={calIssue.fileUrl} fileName={calIssue.fileName} />
+                    <FileLinkShare label={calIssue.no} fileUrl={calIssue.fileUrl} fileName={calIssue.fileName} />
                   ) : (
                     <Badge tone="amber">not in register yet</Badge>
                   )}

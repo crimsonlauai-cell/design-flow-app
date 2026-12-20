@@ -1,7 +1,8 @@
-import { FileText, PenLine, Download, Send } from 'lucide-react';
+import { FileText, PenLine, Send } from 'lucide-react';
 import { DOC_TYPES } from '../models/schema';
 import { versionsOf } from './VersionedUpload';
-import { downloadDocument } from '../lib/upload';
+import { canPreview } from '../lib/upload';
+import FileActions from './FileActions';
 import { Badge, GlassCard } from './ui';
 
 // ---------------------------------------------------------------------------
@@ -31,13 +32,9 @@ function IssuedRow({ icon: Icon, label, record, emptyText }) {
         </div>
       </div>
       {record && (
-        <button
-          onClick={() => downloadDocument(record.fileUrl, record.fileName)}
-          className="shrink-0 rounded-lg p-1.5 text-slate-500 transition hover:bg-brand-light hover:text-brand"
-          title="Download"
-        >
-          <Download className="h-4 w-4" />
-        </button>
+        <div className="flex shrink-0 items-center gap-1">
+        <FileActions fileUrl={record.fileUrl} fileName={record.fileName} />
+        </div>
       )}
     </div>
   );

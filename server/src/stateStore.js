@@ -9,9 +9,16 @@ import mysql from 'mysql2/promise';
 // off Google changes where the bytes live without touching any screen.
 // ---------------------------------------------------------------------------
 
+// MySQL 8 logs in with caching_sha2_password, whose first login needs TLS or the
+// server's RSA key. The API only ever talks to MySQL on the loopback (on the
+// server directly, from a PC through the SSH tunnel), so fetching that key cannot
+// be intercepted on the way; for any other host we refuse and expect TLS instead.
+const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1']);
+
 export function createPool(db) {
   return mysql.createPool({
     ...db,
+    allowPublicKeyRetrieval: LOOPBACK.has(db.host),
     charset: 'utf8mb4',
     connectionLimit: 5,
     waitForConnections: true,
@@ -52,6 +59,12 @@ export function createMysqlStateStore(pool) {
            version = version + 1`,
         [key, JSON.stringify(stateData), author || null]
       );
+    },
+
+    /** Remove one document for good. Always by its exact key. */
+    async remove(key) {
+      const [result] = await pool.query('DELETE FROM state_documents WHERE doc_key = ?', [key]);
+      return result.affectedRows > 0;
     },
   };
 }

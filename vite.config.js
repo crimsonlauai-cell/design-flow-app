@@ -27,6 +27,9 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
+      // The .msg parser pulls in iconv-lite, which needs Node's Buffer and
+      // stops the whole page loading in a browser. See the shim's header.
+      'iconv-lite': fileURLToPath(new URL('./src/lib/shims/iconv-lite.js', import.meta.url)),
     },
   },
   server: {

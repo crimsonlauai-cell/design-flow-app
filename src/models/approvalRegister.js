@@ -151,7 +151,9 @@ export function applyDecision(sheet, sheetKey, { date, outcome, source, file, le
       .map((r) => {
         const cells = { ...r.cells };
         delete cells[issue.id];
-        return { ...r, cells };
+        const files = { ...(r.files || {}) };
+        delete files[issue.id];
+        return { ...r, cells, files };
       })
       .filter((r) => Object.keys(r.cells).length > 0);
   }
@@ -159,11 +161,17 @@ export function applyDecision(sheet, sheetKey, { date, outcome, source, file, le
   entries.forEach((e) => {
     const rev = (e.revision || '').trim() || '-';
     const row = findRow({ rows }, e.drawingNo);
+    // `file`: this drawing's own one-page PDF cut from the approved set.
     if (row) {
-      rows[rows.indexOf(row)] = { ...row, cells: { ...row.cells, [issue.id]: rev } };
+      rows[rows.indexOf(row)] = {
+        ...row,
+        cells: { ...row.cells, [issue.id]: rev },
+        files: { ...(row.files || {}), ...(e.file ? { [issue.id]: e.file } : {}) },
+      };
     } else {
       const made = makeDrawingRow({ drawingNo: e.drawingNo, drawingTitle: e.drawingTitle });
       made.cells[issue.id] = rev;
+      if (e.file) made.files[issue.id] = e.file;
       rows.push(made);
     }
   });
@@ -207,7 +215,9 @@ export function removeIssue(sheet, issueId) {
       .map((r) => {
         const cells = { ...r.cells };
         delete cells[issueId];
-        return { ...r, cells };
+        const files = { ...(r.files || {}) };
+        delete files[issueId]; // the file itself goes when the register is saved
+        return { ...r, cells, files };
       })
       .filter((r) => Object.keys(r.cells).length > 0),
   };

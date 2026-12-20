@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Loader2, Save, Plus, X, ScanLine, AlertTriangle, Mail, PenLine, Stamp } from 'lucide-react';
 import { RECORD_TYPES, DOC_TYPES, STAGES } from '../models/schema';
 import { useStore } from '../store/useStore';
@@ -13,6 +13,7 @@ import {
 } from '../models/approvalRegister';
 import { Badge, Button, Input, Modal } from './ui';
 import HelpTip from './HelpTip';
+import { splitDrawingSet, deleteOrphanedSingles } from '../lib/drawingSplit';
 
 // ---------------------------------------------------------------------------
 // Records one authority decision into the project's Approval Register. Reads the
@@ -67,6 +68,9 @@ export default function ApprovalRegisterModal({ project, pkg, submission, record
   const [issueDate, setIssueDate] = useState(letterRec?.keyDate || date || '');
   const [record, setRecord] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const [splitProgress, setSplitProgress] = useState('');
+  const setBytes = useRef(null); // the approved drawing set, as read
 
   useEffect(() => {
     let alive = true;
@@ -81,6 +85,8 @@ export default function ApprovalRegisterModal({ project, pkg, submission, record
       }
       try {
         const { base64 } = await getStorage().fetchDocument(dwgRec.fileUrl);
+        // Kept for Save, which cuts one PDF per drawing out of this set.
+        setBytes.current = base64ToBytes(base64);
         // Text layer first; a scanned sheet falls back to reading the image.
         const { rows, usedVision, modelMissing } = await extractDrawingsSmart(
           base64ToBytes(base64),
@@ -140,8 +146,24 @@ export default function ApprovalRegisterModal({ project, pkg, submission, record
       if (!ok) return;
     }
     setSaving(true);
+    let uploaded = []; // single-drawing files made by this save, taken back if it fails
     try {
       const next = { ...record, sheets: { ...record.sheets } };
+      // One PDF per approved drawing (SCL, 2026-12-21), e.g.
+      // P4013_FD-01_Rev E_(Approved 2026-03-15).pdf.
+      let singles = new Map();
+      if (usableDrawings.length && setBytes.current && dwgRec?.fileUrl) {
+        const split = await splitDrawingSet({
+          bytes: setBytes.current,
+          setFileUrl: dwgRec.fileUrl,
+          projectId: project.id,
+          tag: `${status === 'Approved' ? 'Approved' : status} ${issueDate}`,
+          entries: usableDrawings.map((d) => ({ drawingNo: d.drawingNo.trim(), revision: (d.revision || '-').trim(), page: d.page })),
+          onProgress: (done, total) => setSplitProgress(`Cutting single drawings ${done} / ${total}…`),
+        });
+        singles = split.files;
+        uploaded = split.uploaded;
+      }
       next.sheets[sheetKey] = applyDecision(next.sheets[sheetKey], sheetKey, {
         date: issueDate,
         outcome: status,
@@ -156,9 +178,12 @@ export default function ApprovalRegisterModal({ project, pkg, submission, record
           drawingNo: d.drawingNo.trim(),
           drawingTitle: d.drawingTitle.trim(),
           revision: (d.revision || '-').trim(),
+          file: singles.get(d.drawingNo.trim()) || null,
         })),
       });
       await saveProjectDoc(project.id, 'approvals', next);
+      // Overwriting a decision replaces its drawings: the old cut files go.
+      await deleteOrphanedSingles(record, next);
       pushNotification({
         kind: 'system',
         title: 'Approval Register updated',
@@ -168,8 +193,12 @@ export default function ApprovalRegisterModal({ project, pkg, submission, record
       });
       onSaved?.();
       onClose();
+    } catch (e) {
+      await Promise.all(uploaded.map((u) => getStorage().deleteDocument(u).catch(() => {})));
+      setSaveError(e?.message || 'Could not save the register.');
     } finally {
       setSaving(false);
+      setSplitProgress('');
     }
   };
 
@@ -184,6 +213,11 @@ export default function ApprovalRegisterModal({ project, pkg, submission, record
       width="max-w-5xl"
       footer={
         <>
+          {(splitProgress || saveError) && (
+            <span className={`mr-auto text-xs ${saveError ? 'text-status-red' : 'text-slate-500'}`}>
+              {saveError || splitProgress}
+            </span>
+          )}
           <Button variant="secondary" onClick={onClose}>
             Skip for now
           </Button>
@@ -278,8 +312,8 @@ export default function ApprovalRegisterModal({ project, pkg, submission, record
         <div className="mb-3 flex gap-2 rounded-lg bg-amber-50 p-3">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
           <p className="text-xs text-amber-800">
-            This PDF is scanned or image-only, so there is no text to read — and the local model is not
-            reachable to read it by sight. Type the rows in below.
+            This PDF is scanned or image-only, so there is no text to read — and the AI model is not
+            reachable right now to read it by sight. Type the rows in below.
           </p>
         </div>
       )}

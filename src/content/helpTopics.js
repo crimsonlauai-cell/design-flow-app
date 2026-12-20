@@ -248,19 +248,19 @@ export const HELP = {
   },
 
   ownership: {
-    title: ['Why you cannot edit someone else’s entry', '為何無法修改他人的紀錄'],
+    title: ['Who can edit or delete an entry', '誰可修改或刪除紀錄'],
     what: [
-      'Only the person who uploaded or entered an item — or a System Admin — may edit or delete it.',
-      '只有上傳／輸入者本人或 System Admin，方可修改或刪除該項目。',
+      'Any Design Team member may edit or delete any entry — files and records — not only their own.',
+      'Design Team 任何成員均可修改或刪除任何紀錄（包括文件及紀錄），不限於自己輸入的項目。',
     ],
     body: [
       [
-        'This is deliberate, not a fault. The record stream is the source document for the ISO audit, so one person may not quietly alter another’s entry.',
-        '此為刻意設計，並非系統問題。紀錄流是 ISO 審核文件的原始依據，不容許他人隨意改動。',
+        'General, Site Management and Management may edit or delete only their own comments; otherwise they open and download, and change nothing.',
+        'General、Site Management 及 Management 只可修改或刪除自己的意見；其餘只可開啟及下載文件，不可更改。',
       ],
       [
-        'If you find a mistake in someone else’s entry, tell them, or ask an Admin.',
-        '如發現他人紀錄有誤，請通知該同事或聯絡 Admin 處理。',
+        'Every entry still shows who made it, and “(edited)” once someone has changed it.',
+        '每項紀錄仍會顯示輸入者；經修改的紀錄會標示「(edited)」。',
       ],
     ],
   },
@@ -268,17 +268,17 @@ export const HELP = {
   deleteBehaviour: {
     title: ['What happens when you delete', '刪除後檔案的處理'],
     what: [
-      'Deleting here does not immediately remove the file from Google Drive.',
-      '在此刪除，並不會即時移除 Google Drive 上的實體檔案。',
+      'Deleting is permanent: the record is removed from the database and its file is deleted from Nextcloud straight away.',
+      '刪除即永久生效：紀錄會即時從資料庫移除，相關文件亦會即時從 Nextcloud 刪除。',
     ],
     body: [
       [
-        'The item is flagged for cleanup and moved to the Cleanup Queue, which only a System Admin can see. It is removed for real only after the Admin reviews it.',
-        '系統會將該項目標記為待清理並移入 Cleanup Queue，僅 System Admin 可見，經覆核後方會正式清除。',
+        'There is no bin and no undo. Deleting a comment also deletes its replies; deleting a submission or package deletes everything filed under it.',
+        '系統不設回收站，亦無法復原。刪除意見會連同其回覆一併刪除；刪除 Submission 或 Package 會刪除其下所有內容。',
       ],
       [
-        'That way an audit document cannot disappear by accident.',
-        '此安排可避免審核文件被誤刪。',
+        'A register or Design Quality Plan entry that linked to a deleted file keeps its text, but its link no longer opens.',
+        '登記表或 Design Quality Plan 中曾連結該文件的項目會保留文字，但連結將無法再開啟。',
       ],
     ],
   },
@@ -405,8 +405,18 @@ export const HELP = {
       ],
       [
         'Readable formats',
-        'PDF, Word .docx, Excel .xlsx, Outlook .eml, CAD .dxf. ZIP / RAR / .msg / .dwg cannot be read, and will say so.',
-        'PDF、Word .docx、Excel .xlsx、Outlook .eml、CAD .dxf。ZIP／RAR／.msg／.dwg 無法讀取，系統會明確說明。',
+        'PDF, Word .docx, Excel .xlsx, email .eml / .msg, CAD .dxf. ZIP / RAR / .dwg cannot be read, and will say so.',
+        'PDF、Word .docx、Excel .xlsx、電郵 .eml／.msg、CAD .dxf。ZIP／RAR／.dwg 無法讀取，系統會明確說明。',
+      ],
+      [
+        'Received by email? Use the Email tab',
+        'Drop the Outlook .msg or .eml in. The AI reads the body and fills in the sender company, the date and an English + Chinese remark; the attachments are pulled out with signature pictures and logos already left out. Check the card, then Save — the email becomes ONE entry with one remark, its attachments folded inside it, each with open and download.',
+        '拖入 Outlook .msg 或 .eml。AI 會讀取內文，填寫寄件公司、日期及中英文備註；附件會自動抽出，簽名圖片及標誌已預先剔除。核對預覽卡後按 Save，整封郵件成為一項紀錄、一則備註，附件摺疊於其下，可逐個開啟或下載。',
+      ],
+      [
+        'Deleting an email',
+        'Deletes every attachment saved with it too, for good.',
+        '刪除郵件會一併永久刪除其所有附件。',
       ],
     ],
     body: [
@@ -611,8 +621,8 @@ export const HELP = {
       ],
       [
         'Scanned or image-only PDF',
-        'Read by the local AI model, about five seconds a page. Sideways and upside-down pages are handled, including a file whose pages differ.',
-        '由本機 AI 模型讀取，每頁約五秒。可處理打橫或倒轉的頁面，即使同一檔案內各頁方向不同亦可。',
+        'Read by the company AI model (Qwen, run by IT), a few seconds a page. Sideways and upside-down pages are handled, including a file whose pages differ.',
+        '由公司 AI 模型（IT 提供的 Qwen）讀取，每頁數秒。可處理打橫或倒轉的頁面，即使同一檔案內各頁方向不同亦可。',
       ],
     ],
     warn: [
@@ -665,16 +675,16 @@ export const HELP = {
       '開啟本次 submission 於 Stage 1 登記的外來資料，讀取內容並各自撮要為一句 Description of Change。',
     ],
     points: [
-      ['Readable', 'PDF, Word .docx, Excel .xlsx, Outlook .eml, CAD .dxf', 'PDF、Word .docx、Excel .xlsx、Outlook .eml、CAD .dxf'],
+      ['Readable', 'PDF, Word .docx, Excel .xlsx, email .eml / .msg, CAD .dxf', 'PDF、Word .docx、Excel .xlsx、電郵 .eml／.msg、CAD .dxf'],
       [
         'Not readable',
-        'ZIP, RAR, 7z, .msg, .dwg — each is listed with its reason, never silently left blank.',
-        'ZIP、RAR、7z、.msg、.dwg —— 系統會逐項列出原因，不會靜默留空。',
+        'ZIP, RAR, 7z, .dwg — each is listed with its reason, never silently left blank.',
+        'ZIP、RAR、7z、.dwg —— 系統會逐項列出原因，不會靜默留空。',
       ],
       [
-        'If you see "local model not running"',
-        'The local model is unreachable. The text was still extracted; only the summary is missing, so type it yourself.',
-        '表示無法連接本機模型。文字已成功抽取，僅欠撮要，自行填寫即可。',
+        'If you see "AI model not reachable"',
+        'The company AI model could not be reached. The text was still extracted; only the summary is missing, so type it yourself.',
+        '表示暫時無法連接公司 AI 模型。文字已成功抽取，僅欠撮要，自行填寫即可。',
       ],
     ],
     body: [

@@ -30,6 +30,28 @@ function emptySubmissionState() {
 
 export const submissionKeyOf = submissionKey;
 
+/** Every file a record points at: its own document and any attachments. */
+function filesOf(records) {
+  const urls = [];
+  for (const r of records || []) {
+    if (r?.fileUrl) urls.push(r.fileUrl);
+    for (const a of r?.attachments || []) if (a?.fileUrl) urls.push(a.fileUrl);
+  }
+  return [...new Set(urls)];
+}
+
+/**
+ * Delete files for good, one at a time. Files go FIRST and the record after:
+ * if Nextcloud refuses, the record is still there to retry from, instead of a
+ * file left behind with nothing pointing at it.
+ */
+async function deleteFiles(urls) {
+  for (const url of urls) {
+    // eslint-disable-next-line no-await-in-loop
+    await getStorage().deleteDocument(url);
+  }
+}
+
 // ----- Package helpers ------------------------------------------------------
 
 // `retired` keeps submissions that were deleted, so the Cleanup Queue can still
@@ -273,59 +295,43 @@ export const useStore = create((set, get) => ({
   },
 
   /**
-   * Deleting a package deletes everything filed under it, so it has to do what
-   * deleting a submission does — for each of them.
+   * Delete a package and everything filed under it, for good: every
+   * submission's files leave Nextcloud and every submission's record stream
+   * leaves the database. No bin, no backup (decision 2026-12-18).
    *
-   * It used to just drop the package from the document. Every submission's
-   * record stream stayed in the sheet, its Drive files were never flagged, and
-   * the Cleanup Queue never heard about any of it. Recreating a package of the
-   * same name then silently re-adopted those records, which is how a brand new
-   * Pile Cap submission opened already showing Stage 1 and 2 complete with two
-   * files from a fortnight earlier.
+   * Leaving the streams behind is not an option: recreating a package of the
+   * same name would silently re-adopt them (seen once: a brand-new Pile Cap
+   * submission opened showing Stage 1 and 2 complete with old files).
    */
   async deletePackage(projectId, packageId) {
     const doc = get().projectPackages[projectId] || emptyPackagesDoc();
-    const list = doc.submissions[packageId] || [];
-
-    // One request for every submission in the package, not one each.
-    const keys = list.map((sub) => submissionKey(projectId, packageId, sub.id));
-    if (keys.length) {
-      const states = await getStorage().loadStates(keys);
-      const stamp = new Date().toISOString();
-      // Sequential: these are writes, and a struggling script handles them
-      // better one at a time than all at once.
-      for (const key of keys) {
-        const state = states[key];
-        if (!state?.records?.length) continue;
-        // eslint-disable-next-line no-await-in-loop
-        await get()._persist(key, {
-          ...state,
-          records: state.records.map((r) =>
-            r.fileUrl && !r.flaggedForCleanup
-              ? { ...r, flaggedForCleanup: true, flaggedBy: get().currentUser, flaggedAt: stamp }
-              : r
-          ),
-        });
-      }
+    for (const sub of doc.submissions[packageId] || []) {
+      // eslint-disable-next-line no-await-in-loop
+      await get()._purgeSubmission(projectId, packageId, sub.id);
     }
-
-    const submissions = { ...doc.submissions };
+    const fresh = get().projectPackages[projectId] || emptyPackagesDoc();
+    const submissions = { ...fresh.submissions };
     delete submissions[packageId];
+    const retired = { ...(fresh.retired || {}) };
+    delete retired[packageId];
     await get()._persistPackages(projectId, {
-      ...doc,
-      packages: doc.packages.filter((p) => p.id !== packageId),
+      ...fresh,
+      packages: fresh.packages.filter((p) => p.id !== packageId),
       submissions,
-      retired: {
-        ...(doc.retired || {}),
-        [packageId]: [
-          ...((doc.retired || {})[packageId] || []),
-          ...list.map((sub) => ({
-            ...sub,
-            deletedAt: new Date().toISOString(),
-            deletedBy: get().currentUser,
-          })),
-        ],
-      },
+      retired,
+    });
+  },
+
+  /** Files out of Nextcloud, then the stream out of the database. */
+  async _purgeSubmission(projectId, packageId, submissionId) {
+    const key = submissionKey(projectId, packageId, submissionId);
+    const state = get().submissions[key] || (await getStorage().loadState(key));
+    await deleteFiles(filesOf(state?.records));
+    await getStorage().deleteState(key);
+    set((s) => {
+      const next = { ...s.submissions };
+      delete next[key];
+      return { submissions: next };
     });
   },
 
@@ -415,36 +421,19 @@ export const useStore = create((set, get) => ({
     return archiveKey;
   },
 
+  /**
+   * Delete a submission for good: its files leave Nextcloud (with the folders
+   * they leave empty), its record stream leaves the database, and it leaves the
+   * package list. No bin, no backup (decision 2026-12-18).
+   */
   async deleteSubmission(projectId, packageId, submissionId) {
-    const key = submissionKey(projectId, packageId, submissionId);
-    const state = get().submissions[key];
-    if (state?.records?.length) {
-      const stamp = new Date().toISOString();
-      await get()._persist(key, {
-        ...state,
-        records: state.records.map((r) =>
-          r.fileUrl && !r.flaggedForCleanup
-            ? { ...r, flaggedForCleanup: true, flaggedBy: get().currentUser, flaggedAt: stamp }
-            : r
-        ),
-      });
-    }
-
+    await get()._purgeSubmission(projectId, packageId, submissionId);
     const doc = get().projectPackages[projectId] || emptyPackagesDoc();
     const list = doc.submissions[packageId] || [];
-    const gone = list.find((s) => s.id === submissionId);
-    if (!gone) return;
-
+    if (!list.some((s) => s.id === submissionId)) return;
     await get()._persistPackages(projectId, {
       ...doc,
       submissions: { ...doc.submissions, [packageId]: list.filter((s) => s.id !== submissionId) },
-      retired: {
-        ...(doc.retired || {}),
-        [packageId]: [
-          ...((doc.retired || {})[packageId] || []),
-          { ...gone, deletedAt: new Date().toISOString(), deletedBy: get().currentUser },
-        ],
-      },
     });
   },
 
@@ -562,7 +551,7 @@ export const useStore = create((set, get) => ({
       // gets the failure and has to say so.
       console.error('Persist failed:', e);
       throw new Error(
-        `Could not save to Google — nothing was stored. Try again. · 未能儲存至 Google，內容並未寫入，請再試一次。(${e?.message || e})`
+        `Could not save — nothing was stored. Try again. · 未能儲存，內容並未寫入，請再試一次。(${e?.message || e})`
       );
     }
   },
@@ -607,47 +596,25 @@ export const useStore = create((set, get) => ({
     await get()._persist(key, next);
   },
 
-  // A UI "Delete" flags a record for cleanup rather than removing it: it vanishes
-  // from every submission view immediately, but survives in the append-only
-  // stream so an Admin can review it in the Cleanup Queue before anything is
-  // permanently removed. Ownership is enforced at the call site.
-  async flagRecord(projectId, packageId, submissionId, recordId) {
-    const key = submissionKey(projectId, packageId, submissionId);
-    const cur = get().submissions[key] || emptySubmissionState();
-    const next = {
-      ...cur,
-      records: cur.records.map((r) =>
-        r.id === recordId
-          ? { ...r, flaggedForCleanup: true, flaggedBy: get().currentUser, flaggedAt: new Date().toISOString() }
-          : r
-      ),
-    };
-    await get()._persist(key, next);
-  },
-
-  // Un-flag: bring a record back out of the Cleanup Queue.
-  async restoreRecord(projectId, packageId, submissionId, recordId) {
-    const key = submissionKey(projectId, packageId, submissionId);
-    const cur = get().submissions[key] || emptySubmissionState();
-    const next = {
-      ...cur,
-      records: cur.records.map((r) => {
-        if (r.id !== recordId) return r;
-        const { flaggedForCleanup, flaggedBy, flaggedAt, ...rest } = r; // eslint-disable-line no-unused-vars
-        return rest;
-      }),
-    };
-    await get()._persist(key, next);
-  },
-
-  // Permanently remove a record from the stream (Cleanup Queue "Purge", or an
-  // immediate operational undo). Any file already uploaded to Drive is NOT
-  // deleted — only its reference here. Ownership is enforced at the call site.
+  /**
+   * Delete a record for good, with its files. Deleting a comment also deletes
+   * the replies that answer it — a reply with no comment would float free.
+   * Who may delete is decided at the call site (lib/permissions canChangeRecord).
+   */
   async deleteRecord(projectId, packageId, submissionId, recordId) {
     const key = submissionKey(projectId, packageId, submissionId);
     const cur = get().submissions[key] || emptySubmissionState();
-    const next = { ...cur, records: cur.records.filter((r) => r.id !== recordId) };
-    await get()._persist(key, next);
+    // A comment takes its replies. An email's attachments live on its own
+    // record (r.attachments), so filesOf below already takes their files.
+    const doomed = cur.records.filter((r) => r.id === recordId || r.commentId === recordId);
+    await deleteFiles(filesOf(doomed));
+    const ids = new Set(doomed.map((r) => r.id));
+    await get()._persist(key, { ...cur, records: cur.records.filter((r) => !ids.has(r.id)) });
+  },
+
+  /** Delete one file for good (e.g. an attachment taken off a comment). */
+  async deleteFile(fileUrl) {
+    await deleteFiles([fileUrl]);
   },
 
   // Record a stage completion date; unlocks the next stage.

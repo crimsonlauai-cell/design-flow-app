@@ -6,7 +6,6 @@ import MainLayout from './layouts/MainLayout';
 import Dashboard from './views/Dashboard';
 import ProjectDetail from './views/ProjectDetail';
 import SubmissionView from './views/SubmissionView';
-import CleanupQueue from './views/CleanupQueue';
 import DesignCalendar from './views/DesignCalendar';
 // The audit generator reads uploaded material to fill the Design Change sheets,
 // so it carries pdf.js. Split out of the initial download.
@@ -38,7 +37,6 @@ function App() {
             path="/project/:projectId/package/:packageId/submission/:submissionId"
             element={<SubmissionView />}
           />
-          <Route path="/cleanup" element={<CleanupQueue />} />
         </Routes>
       </MainLayout>
     </HashRouter>

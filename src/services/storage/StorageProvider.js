@@ -40,6 +40,28 @@ export class StorageProvider {
   }
 
   /**
+   * Delete a document for good. A document that is already gone is not an error.
+   * @param {string} ref  The fileUrl uploadDocument returned.
+   */
+  /**
+   * A shareable public link to a stored document, or null when this storage
+   * has no such thing (browser-only local mode).
+   * @returns {Promise<string|null>}
+   */
+  async shareLink(ref, by) { // eslint-disable-line no-unused-vars
+    return null;
+  }
+
+  async deleteDocument(ref) { // eslint-disable-line no-unused-vars
+    throw new Error('deleteDocument() not implemented');
+  }
+
+  /** Delete a state document for good. */
+  async deleteState(key) { // eslint-disable-line no-unused-vars
+    throw new Error('deleteState() not implemented');
+  }
+
+  /**
    * Persist a structured state document (keyed record stream) for an entity.
    * @param {string} key         Entity key, e.g. `${projectId}/${packageId}/${submissionId}`.
    * @param {Object} stateData

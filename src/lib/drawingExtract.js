@@ -1,6 +1,6 @@
 import * as pdfjs from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url';
-import { generate, parseJson, modelAvailable } from './localModel';
+import { generate, parseJson, modelAvailable } from './aiModel';
 import { pageRaster, cropToBase64 } from './pdfImage';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
@@ -39,6 +39,17 @@ const COLUMN_WIDTH = 300;
 const LAST_BOX_HEIGHT = 70;
 /** Two items within this many points of each other count as the same line. */
 const LINE_TOLERANCE = 4;
+/** How far LEFT of its label a value may start. Values align with the label
+ *  (measured: within 1pt on every real sheet); anything further out is drawing. */
+const LEFT_SLACK = 6;
+/**
+ * Inside a value box, text smaller than this share of the box's largest text is
+ * not part of the value. Measured on the real P4013 sets: values are 13.9–15.8pt,
+ * labels 9.9pt, while the strays are a key-plan building name (中南, 6.5pt) that
+ * runs into the Drawing Number box and an approval stamp's "SIGN" (5.8pt) in
+ * the Revision box. Half the largest size separates them with room to spare.
+ */
+const MIN_SIZE_SHARE = 0.5;
 
 function itemsOf(textContent, viewport) {
   const seen = new Set();
@@ -50,12 +61,14 @@ function itemsOf(textContent, viewport) {
     const t = viewport ? pdfjs.Util.transform(viewport.transform, it.transform) : it.transform;
     const x = t[4];
     const y = t[5];
+    // Rendered text height: the length of the transform's y axis.
+    const h = Math.hypot(t[2], t[3]) || it.height || 0;
     // CAD exports frequently stamp the same string twice at the same spot,
     // which would otherwise read back as "FFDD--0044" once merged.
     const key = `${str}|${Math.round(x)}|${Math.round(y)}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    items.push({ str, x, y, w: it.width || 0 });
+    items.push({ str, x, y, w: it.width || 0, h });
   }
   return items;
 }
@@ -108,15 +121,17 @@ function valueFor(label, labels, lines) {
     .map((p) => p.y);
   const floor = below.length ? Math.min(...below) : self.y + LAST_BOX_HEIGHT;
 
-  const text = lines
+  const boxLines = lines
     .filter((l) => l.y > self.y + LINE_TOLERANCE && l.y < floor - LINE_TOLERANCE)
-    .map((l) => ({
-      y: l.y,
-      text: l.items
-        .filter((i) => i.x > self.x - 12 && i.x < self.x + COLUMN_WIDTH)
-        .map((i) => i.str)
-        .join(' '),
-    }))
+    .map((l) => ({ y: l.y, items: l.items.filter((i) => i.x > self.x - LEFT_SLACK && i.x < self.x + COLUMN_WIDTH) }));
+
+  // Drop text far smaller than the value itself — map labels and stamps that
+  // happen to fall inside the box (see MIN_SIZE_SHARE).
+  const largest = Math.max(0, ...boxLines.flatMap((l) => l.items.map((i) => i.h)));
+  const keep = (i) => !largest || !i.h || i.h >= largest * MIN_SIZE_SHARE;
+
+  const text = boxLines
+    .map((l) => ({ y: l.y, text: l.items.filter(keep).map((i) => i.str).join(' ') }))
     .filter((l) => l.text.trim())
     .sort((a, b) => a.y - b.y)
     .map((l) => l.text.trim())
@@ -140,7 +155,8 @@ async function readPageText(page, n) {
     row[key] = valueFor(label, labels, lines) || '';
   }
   // A revision box is legitimately blank on a first issue; the register writes
-  // "-" for that case.
+  // "-" for that case. Remember it was empty, so a vision pass may fill it.
+  row.revisionMissing = !row.revision;
   if (!row.revision) row.revision = '-';
   // Anything missing a number or title needs a human before it is saved.
   row.needsReview = !row.drawingNo || !row.drawingTitle;
@@ -314,12 +330,12 @@ async function askRegion(raster, box, width, deg, signal) {
  * times at different render widths and takes the majority.
  * @returns {Promise<null|{drawingNo,drawingTitle,revision,region,agreement,samples}>}
  */
-async function visionReadPage(page, { preferredRegion, preferredAngle, samples = 3, signal } = {}) {
+async function visionReadPage(page, { preferredRegion, preferredAngle, samples = 3, signal, render = false } = {}) {
   const regions = preferredRegion
     ? [preferredRegion, ...REGIONS.filter((r) => r.name !== preferredRegion.name)]
     : REGIONS;
 
-  const raster = await pageRaster(page);
+  const raster = await pageRaster(page, { render });
   try {
     const hint = await orientationHint(raster, signal);
     // page.rotate is what the PDF itself declares; a scan usually declares 0
@@ -431,7 +447,14 @@ function flagPrefixOutliers(rows) {
 
 /**
  * Extract one row per page, reading the text layer first and falling back to
- * the model only for pages that have none (scans).
+ * the model for pages whose DRAWING NUMBER the text layer did not give:
+ *
+ *   - scans, with no text layer at all;
+ *   - vector sheets whose labels are text but whose number (and often revision)
+ *     was exported as line-work — FD Amd4 pages 5–7 of P4013 were exactly this.
+ *
+ * For the second kind, what the text layer DID read (usually the title) is kept
+ * as exact, and the model only fills what is missing.
  *
  * @param {Uint8Array|ArrayBuffer} data
  * @param {{onProgress?:(msg:string)=>void, vision?:boolean, signal?:AbortSignal}} opts
@@ -456,7 +479,7 @@ export async function extractDrawingsSmart(data, { onProgress, vision = true, si
       rows.push(await readPageText(await pdf.getPage(n), n));
     }
 
-    const blank = rows.filter((r) => !r.drawingNo && !r.drawingTitle);
+    const blank = rows.filter((r) => !r.drawingNo);
     if (!vision || !blank.length) {
       flagPrefixOutliers(rows);
       return { rows, usedVision: false, modelMissing: false };
@@ -471,13 +494,28 @@ export async function extractDrawingsSmart(data, { onProgress, vision = true, si
       const row = blank[i];
       onProgress?.(`Reading sheet ${i + 1} of ${blank.length} by sight — page ${row.page}`);
       const page = await pdf.getPage(row.page);
+      // Some text was read, so the sheet is vector: render it, and keep that text.
+      const partial = !!row.drawingTitle;
       let hit = null;
       try {
-        hit = await visionReadPage(page, { preferredRegion, preferredAngle, signal });
+        hit = await visionReadPage(page, { preferredRegion, preferredAngle, signal, render: partial });
       } catch (e) {
         row.reviewReason = `Could not be read: ${e.message}`;
       }
-      if (hit) {
+      if (hit && partial) {
+        preferredRegion = hit.region;
+        preferredAngle = hit.angle;
+        row.drawingNo = hit.drawingNo;
+        if (row.revisionMissing) row.revision = hit.revision || '-';
+        row.source = 'vision';
+        row.angle = hit.angle;
+        row.agreement = `${hit.agreement}/${hit.samples}`;
+        row.needsReview = true;
+        row.reviewReason =
+          hit.agreement === hit.samples
+            ? 'Drawing number read from the image (it is not text in this PDF) — please confirm'
+            : `Drawing number read from the image, and the reading was unstable (${hit.agreement}/${hit.samples}) — check carefully`;
+      } else if (hit) {
         preferredRegion = hit.region;
         preferredAngle = hit.angle;
         row.drawingNo = hit.drawingNo;

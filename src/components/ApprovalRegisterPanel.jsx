@@ -4,7 +4,7 @@ import clsx from 'clsx';
 import { useStore } from '../store/useStore';
 import { can, ACTIONS } from '../lib/permissions';
 import { ROLES } from '../models/schema';
-import { downloadDocument } from '../lib/upload';
+import { openDocument } from '../lib/upload';
 import {
   normalizeRecord,
   emptyRecord,
@@ -15,6 +15,8 @@ import {
 } from '../models/approvalRegister';
 import { makeDrawingRow } from '../models/outgoingRegister';
 import { Badge, Button, EmptyState, GlassCard } from './ui';
+import FileActions, { ShareLinkButton } from './FileActions';
+import { deleteOrphanedSingles } from '../lib/drawingSplit';
 
 // ---------------------------------------------------------------------------
 // The Approval Register, rendered as the same matrix as the Outgoing Register: a
@@ -29,12 +31,8 @@ import { Badge, Button, EmptyState, GlassCard } from './ui';
 const cellClass = 'w-full bg-sky-50 px-1 py-0.5 text-center text-[11px] outline-none focus:bg-sky-100';
 const textClass = 'w-full bg-sky-50 px-1.5 py-0.5 text-[11px] outline-none focus:bg-sky-100';
 
-/** Opens a stored file: Drive links in a new tab, anything else as a download. */
-function openFile(fileUrl, fileName) {
-  if (!fileUrl) return;
-  if (/^https?:\/\//i.test(fileUrl)) window.open(fileUrl, '_blank', 'noopener');
-  else downloadDocument(fileUrl, fileName);
-}
+/** Opens a stored file: a PDF in a new tab, anything else as a download. */
+const openFile = (fileUrl, fileName) => openDocument(fileUrl, fileName);
 
 function FileLink({ label, fileUrl, fileName, title }) {
   if (!fileUrl) return <span className="text-slate-500">{label}</span>;
@@ -47,6 +45,16 @@ function FileLink({ label, fileUrl, fileName, title }) {
       {label}
       <FileDown className="h-3 w-3" />
     </button>
+  );
+}
+
+/** A file link plus its 🔗 copy-share button (Design Team only). */
+function FileLinkShare(props) {
+  return (
+    <span className="inline-flex items-center gap-0.5">
+      <FileLink {...props} />
+      <ShareLinkButton fileUrl={props.fileUrl} small />
+    </span>
   );
 }
 
@@ -75,6 +83,8 @@ export default function ApprovalRegisterPanel({ project, packages = [] }) {
   docRef.current = doc;
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
+  // As last read or saved — on Save, single-drawing files no longer referenced are deleted.
+  const savedRef = useRef(cached ? normalizeRecord(cached) : null);
 
   // Render from cache, but always revalidate — a decision recorded from Stage 3
   // must reach a page that had already cached the record. Unsaved edits win.
@@ -83,6 +93,7 @@ export default function ApprovalRegisterPanel({ project, packages = [] }) {
     loadProjectDoc(project.id, 'approvals').then((d) => {
       if (!alive || dirtyRef.current) return;
       setDoc(normalizeRecord(d));
+      savedRef.current = normalizeRecord(d);
       setLoaded(true);
     });
     return () => {
@@ -147,6 +158,8 @@ export default function ApprovalRegisterPanel({ project, packages = [] }) {
     setSaving(true);
     try {
       await saveProjectDoc(project.id, 'approvals', docRef.current);
+      if (savedRef.current) await deleteOrphanedSingles(savedRef.current, docRef.current);
+      savedRef.current = docRef.current;
       setDirty(false);
       setSavedTick(true);
       setTimeout(() => setSavedTick(false), 2500);
@@ -271,7 +284,7 @@ export default function ApprovalRegisterPanel({ project, packages = [] }) {
                     {sheet.issues.map((i) => (
                       <td key={i.id} className="border border-slate-400 px-1 py-1 text-center font-semibold">
                         <span className="inline-flex items-center gap-1">
-                          <FileLink
+                          <FileLinkShare
                             label={i.no}
                             fileUrl={i.fileUrl}
                             fileName={i.fileName}
@@ -359,7 +372,7 @@ export default function ApprovalRegisterPanel({ project, packages = [] }) {
                         return (
                           <td key={i.id} className="border border-slate-400 p-0 text-center">
                             {cell?.fileUrl ? (
-                              <FileLink label={cell.mark || '✓'} fileUrl={cell.fileUrl} fileName={cell.fileName} />
+                              <FileLinkShare label={cell.mark || '✓'} fileUrl={cell.fileUrl} fileName={cell.fileName} />
                             ) : (
                               <input
                                 className={cellClass}
@@ -409,16 +422,26 @@ export default function ApprovalRegisterPanel({ project, packages = [] }) {
                           onChange={(e) => setRow(r.id, { title: e.target.value })}
                         />
                       </td>
-                      {sheet.issues.map((i) => (
-                        <td key={i.id} className="w-12 border border-slate-400 p-0">
-                          <input
-                            className={cellClass}
-                            value={r.cells?.[i.id] || ''}
-                            disabled={!editable}
-                            onChange={(e) => setCell(r.id, i.id, e.target.value)}
-                          />
-                        </td>
-                      ))}
+                      {sheet.issues.map((i) => {
+                        const single = r.files?.[i.id]; // this drawing's own approved PDF
+                        return (
+                          <td key={i.id} className="w-12 border border-slate-400 p-0">
+                            <div className="flex items-center">
+                              <input
+                                className={cellClass}
+                                value={r.cells?.[i.id] || ''}
+                                disabled={!editable}
+                                onChange={(e) => setCell(r.id, i.id, e.target.value)}
+                              />
+                              {single?.fileUrl && (
+                                <span className="no-print flex shrink-0 items-center pr-0.5">
+                                  <FileActions fileUrl={single.fileUrl} fileName={single.fileName} small />
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                        );
+                      })}
                       <td className="w-6 text-center">
                         {editable && (
                           <button

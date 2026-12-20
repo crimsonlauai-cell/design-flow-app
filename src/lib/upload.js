@@ -49,8 +49,32 @@ export async function uploadDocument({ file, project, pkg, submission, stage, do
   return { fileName, fileUrl, originalName: file.name };
 }
 
-/** Pull a stored document back down as a browser download. */
-export async function downloadDocument(ref, fallbackName) {
+/** True for files a browser tab can show itself (PDF). */
+export function canPreview(fileName) {
+  return /\.pdf$/i.test(String(fileName || '').split('?')[0]);
+}
+
+/**
+ * Open a stored document for READING. A PDF opens in a new tab, in the
+ * browser's own viewer — the API serves it "inline", as the Drive viewer did
+ * before. Anything a tab cannot show (Word, Excel, …) is downloaded instead.
+ */
+export function openDocument(ref, fileName) {
+  if (!ref) return undefined;
+  const servedByUs = String(ref).startsWith('/designapi/files?');
+  if (/^https?:\/\//i.test(ref) || (servedByUs && canPreview(fileName || ref))) {
+    window.open(ref, '_blank', 'noopener');
+    return undefined;
+  }
+  return downloadDocument(ref, fileName);
+}
+
+/**
+ * Pull a stored document back down as a browser download. `saveAs` names the
+ * downloaded file — an email attachment goes back out under the name its
+ * sender gave it, not the house-convention name it is stored under.
+ */
+export async function downloadDocument(ref, fallbackName, { saveAs } = {}) {
   const { base64, fileName, mimeType } = await getStorage().fetchDocument(ref);
-  downloadBase64(base64, fileName || fallbackName, mimeType);
+  downloadBase64(base64, saveAs || fileName || fallbackName, mimeType);
 }

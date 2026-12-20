@@ -318,8 +318,8 @@ export default function SubmissionView() {
   }
 
   const submission = submissionMeta;
-  // Flagged-for-cleanup records disappear from every submission view for everyone;
-  // an Admin reviews them separately in the Cleanup Queue. One filter here keeps
+  // Records flagged for cleanup by the old soft-delete (before 2026-12-18) stay
+  // hidden; deletes are permanent now, so nothing new is flagged. One filter keeps
   // every downstream component (and all derived version/comment lists) consistent.
   const records = (state.records || []).filter((r) => !r.flaggedForCleanup);
 

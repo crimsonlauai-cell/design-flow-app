@@ -4,7 +4,7 @@ import clsx from 'clsx';
 import { useStore } from '../../store/useStore';
 import { can, ACTIONS } from '../../lib/permissions';
 import { ROLES } from '../../models/schema';
-import { downloadDocument } from '../../lib/upload';
+import { openDocument } from '../../lib/upload';
 import {
   REPORT_SHEET,
   normalizeRegister,
@@ -16,6 +16,8 @@ import {
   emptySheet,
 } from '../../models/outgoingRegister';
 import { Badge, Button } from '../ui';
+import FileActions, { ShareLinkButton } from '../FileActions';
+import { deleteOrphanedSingles } from '../../lib/drawingSplit';
 
 // ---------------------------------------------------------------------------
 // The Outgoing Register rendered as the controlled workbook's matrix: an issue
@@ -63,6 +65,9 @@ export default function OutgoingRegisterSheet({ project, sheetKey, packageName, 
   docRef.current = doc;
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
+  // The register as last read or saved: on Save, any single-drawing file it
+  // had that the new version no longer points at is deleted from Nextcloud.
+  const savedRef = useRef(cached ? normalizeRegister(cached) : null);
 
   // Render instantly from cache, but ALWAYS revalidate in the background: an
   // issue added from the Stage 2 modal (or by someone else) would otherwise
@@ -73,6 +78,7 @@ export default function OutgoingRegisterSheet({ project, sheetKey, packageName, 
     loadAuditDoc(project.id, 'outgoing').then((d) => {
       if (!alive || dirtyRef.current) return;
       setDoc(normalizeRegister(d));
+      savedRef.current = normalizeRegister(d);
       setLoaded(true);
     });
     return () => {
@@ -129,18 +135,18 @@ export default function OutgoingRegisterSheet({ project, sheetKey, packageName, 
   };
   const addRow = () =>
     mutate((s) => ({ ...s, rows: [...s.rows, isReport ? makeReportRow({}) : makeDrawingRow({})] }));
-  // An issue column links back to the exact file it was generated from. Drive
-  // links open in the viewer; anything else falls back to a download.
-  const openIssueFile = (issue) => {
-    if (!issue.fileUrl) return;
-    if (/^https?:\/\//i.test(issue.fileUrl)) window.open(issue.fileUrl, '_blank', 'noopener');
-    else downloadDocument(issue.fileUrl, issue.fileName);
-  };
+  // An issue column links back to the exact file it was generated from: a PDF
+  // opens in a new tab, anything else falls back to a download.
+  const openIssueFile = (issue) => openDocument(issue.fileUrl, issue.fileName);
 
   const save = async () => {
     setSaving(true);
     try {
       await saveAuditDoc(project.id, 'outgoing', docRef.current);
+      // Only after the register is safely written: a removed issue, row or
+      // cleared sheet takes its single-drawing PDFs (and their links) with it.
+      if (savedRef.current) await deleteOrphanedSingles(savedRef.current, docRef.current);
+      savedRef.current = docRef.current;
       setDirty(false);
       setAuditDirty(false);
       setSavedTick(true);
@@ -210,6 +216,7 @@ export default function OutgoingRegisterSheet({ project, sheetKey, packageName, 
                     ) : (
                       i.no
                     )}
+                    <ShareLinkButton fileUrl={i.fileUrl} small />
                     {editable && (
                       <button
                         onClick={() => deleteIssue(i)}
@@ -311,16 +318,27 @@ export default function OutgoingRegisterSheet({ project, sheetKey, packageName, 
                       onChange={(e) => setRow(r.id, { title: e.target.value })}
                     />
                   </td>
-                  {sheet.issues.map((i) => (
-                    <td key={i.id} className="w-12 border border-slate-400 p-0">
-                      <input
-                        className={cellClass}
-                        value={r.cells?.[i.id] || ''}
-                        disabled={!editable}
-                        onChange={(e) => setCell(r.id, i.id, e.target.value)}
-                      />
-                    </td>
-                  ))}
+                  {sheet.issues.map((i) => {
+                    // This drawing's own PDF in this issue, when one was cut.
+                    const single = r.files?.[i.id];
+                    return (
+                      <td key={i.id} className="w-12 border border-slate-400 p-0">
+                        <div className="flex items-center">
+                          <input
+                            className={cellClass}
+                            value={r.cells?.[i.id] || ''}
+                            disabled={!editable}
+                            onChange={(e) => setCell(r.id, i.id, e.target.value)}
+                          />
+                          {single?.fileUrl && (
+                            <span className="no-print flex shrink-0 items-center pr-0.5">
+                              <FileActions fileUrl={single.fileUrl} fileName={single.fileName} small />
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                    );
+                  })}
                   <td className="w-6 text-center">
                     {editable && (
                       <button onClick={() => removeRow(r.id)} className="text-slate-300 hover:text-status-red">
@@ -347,7 +365,8 @@ export default function OutgoingRegisterSheet({ project, sheetKey, packageName, 
         <p className="no-print mt-3 text-[11px] leading-relaxed text-slate-500">
           <Badge tone="blue">Tip</Badge> Cells on the light-blue fill are editable. A blank cell means that row was
           not part of that issue; a dash “-” means it went out with no revision letter on the sheet. Click an Issue
-          No. to open the drawings it was generated from.
+          No. to open the whole drawing set it was generated from; the eye beside a revision opens that one
+          drawing, and the link icon copies a share link to it.
         </p>
       </div>
     </div>

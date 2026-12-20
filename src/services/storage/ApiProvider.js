@@ -72,6 +72,42 @@ export class ApiProvider extends StorageProvider {
     }
   }
 
+  /**
+   * A public read-only Nextcloud link to a stored file — the same link every
+   * time for the same file. Design Team only; the API checks the role.
+   * @returns {Promise<string>} the URL
+   */
+  async shareLink(ref, { name, role, title } = {}) {
+    if (!String(ref || '').startsWith(`${API_BASE}/files?`)) throw new Error('This file is not stored in Nextcloud');
+    const path = JSON.parse(new URL(ref, window.location.origin).searchParams.get('path') || '[]');
+    try {
+      // `title` is what the recipient sees as the page title (the file's friendly name).
+      const res = await http.post('/files/share', { path, by: { name, role }, title });
+      return res.data.url;
+    } catch (e) {
+      throw new Error(`Could not make a share link: ${reason(e)}`);
+    }
+  }
+
+  async deleteDocument(ref) {
+    // Only files this API handed out can be deleted through it.
+    if (!String(ref || '').startsWith(`${API_BASE}/files?`)) return;
+    const path = new URL(ref, window.location.origin).searchParams.get('path');
+    try {
+      await http.delete('/files', { params: { path } });
+    } catch (e) {
+      throw new Error(`Could not delete the file from Nextcloud: ${reason(e)}`);
+    }
+  }
+
+  async deleteState(key) {
+    try {
+      await http.delete('/state', { params: { key } });
+    } catch (e) {
+      throw new Error(`Could not delete (${key}): ${reason(e)}`);
+    }
+  }
+
   async saveState(key, stateData) {
     try {
       const author = useStore.getState().currentUser || '';

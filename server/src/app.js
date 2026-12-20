@@ -8,12 +8,16 @@ import { DmsError } from './nextcloud.js';
 // already understood from the Apps Script days ({status:'success'|…}), so the
 // storage provider is the only front-end file that had to change.
 //
-//   GET  /designapi/health                    API, MySQL and Nextcloud reachability
+//   GET  /designapi/health                    API, MySQL, Nextcloud and language-model reachability
 //   GET  /designapi/state?key=K               one state document
 //   POST /designapi/states   {keys:[…]}        many state documents
 //   PUT  /designapi/state    {key,stateData}   write one state document
 //   PUT  /designapi/files?folder=[…]&name=N   stream a file into Nextcloud
 //   GET  /designapi/files?path=[…]            stream a file back out
+//   DELETE /designapi/files?path=[…]          delete a file for good (+ empty folders)
+//   DELETE /designapi/state?key=K             delete a state document for good
+//   GET  /designapi/ai/status                 is the language model there?
+//   POST /designapi/ai/generate {prompt, images?, maxTokens?, temperature?}
 // ---------------------------------------------------------------------------
 
 const MAX_KEYS = 500;
@@ -32,7 +36,13 @@ function segmentsParam(value, label) {
 
 export const fileUrlFor = (path) => `${API_PATH}/files?path=${encodeURIComponent(JSON.stringify(path))}`;
 
-export function createApp({ stateStore, dms, version = '' }) {
+/** Roles allowed to create public share links. Kept in step with src/lib/permissions.js. */
+const SHARE_ROLES = ['Design Team', 'System Admin'];
+
+/** Today in Hong Kong as YYYY-MM-DD (toISOString would give the UTC day). */
+const hkDate = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Hong_Kong' }).format(new Date());
+
+export function createApp({ stateStore, dms, llm = null, version = '' }) {
   const app = express();
   app.disable('x-powered-by');
   const api = express.Router();
@@ -46,8 +56,12 @@ export function createApp({ stateStore, dms, version = '' }) {
         return `error: ${e.message}`;
       }
     };
-    const [db, dmsState] = await Promise.all([check(() => stateStore.ping()), check(() => dms.ping())]);
-    res.json({ status: 'ok', version, db, dms: dmsState });
+    const [db, dmsState, llmState] = await Promise.all([
+      check(() => stateStore.ping()),
+      check(() => dms.ping()),
+      llm ? check(() => llm.ping()) : 'not configured',
+    ]);
+    res.json({ status: 'ok', version, db, dms: dmsState, llm: llmState });
   });
 
   api.get('/state', async (req, res) => {
@@ -78,6 +92,22 @@ export function createApp({ stateStore, dms, version = '' }) {
     res.json({ status: 'success' });
   });
 
+  // Deletes are real: the row leaves MySQL, the file leaves Nextcloud. There
+  // is no bin and no backup (decision 2026-12-18) — the confirm dialog in the
+  // app is the only safeguard.
+  api.delete('/state', async (req, res) => {
+    const key = String(req.query.key || '');
+    if (!key) return res.status(400).json({ status: 'error', message: 'key is required' });
+    const deleted = await stateStore.remove(key);
+    res.json({ status: 'success', deleted });
+  });
+
+  api.delete('/files', async (req, res) => {
+    const path = segmentsParam(req.query.path, 'path');
+    const result = await dms.remove(path);
+    res.json({ status: 'success', ...result });
+  });
+
   // The body is the raw file, streamed straight through — never held in memory.
   api.put('/files', async (req, res) => {
     const folder = segmentsParam(req.query.folder, 'folder');
@@ -87,6 +117,23 @@ export function createApp({ stateStore, dms, version = '' }) {
       contentLength: req.get('content-length'),
     });
     res.status(201).json({ status: 'success', fileId: JSON.stringify(path), fileUrl: fileUrlFor(path) });
+  });
+
+  // A public read-only Nextcloud link to one file. Design Team and Admin
+  // only (SCL, 2026-12-21). The role is the one the browser reports — there is
+  // no login yet — so this stops mistakes, not a determined user.
+  api.post('/files/share', json, async (req, res) => {
+    const { path, by, title } = req.body || {};
+    const segments = segmentsParam(JSON.stringify(path || []), 'path');
+    if (!SHARE_ROLES.includes(by?.role)) {
+      return res.status(403).json({ status: 'error', message: 'Only the Design Team can share files' });
+    }
+    const who = String(by?.name || 'Unknown').slice(0, 60);
+    const result = await dms.shareLink(segments, {
+      title: String(title || segments[segments.length - 1]).slice(0, 200),
+      audit: `Public link made through Design Flow by ${who} (${by.role}) on ${hkDate()}.`,
+    });
+    return res.json({ status: 'success', ...result });
   });
 
   api.get('/files', async (req, res) => {
@@ -99,6 +146,41 @@ export function createApp({ stateStore, dms, version = '' }) {
     // inline: a PDF opens in the browser tab, as the Drive links used to.
     res.set('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(name)}`);
     Readable.fromWeb(upstream.body).pipe(res);
+  });
+
+  // --- Language model. The key never leaves the server; the browser only
+  // sends the prompt (and, for scanned PDFs, cropped page images).
+  api.get('/ai/status', async (_req, res) => {
+    if (!llm) return res.json({ available: false, reason: 'not configured' });
+    try {
+      await llm.ping();
+      res.json({ available: true, model: llm.model });
+    } catch (e) {
+      res.json({ available: false, reason: e.message });
+    }
+  });
+
+  api.post('/ai/generate', json, async (req, res) => {
+    if (!llm) return res.status(503).json({ status: 'error', message: 'No language model is configured on this server' });
+    const { prompt, images = [], maxTokens, temperature } = req.body || {};
+    if (typeof prompt !== 'string' || !prompt.trim()) {
+      return res.status(400).json({ status: 'error', message: 'prompt is required' });
+    }
+    if (!Array.isArray(images) || images.length > 4 || images.some((i) => typeof i !== 'string')) {
+      return res.status(400).json({ status: 'error', message: 'images must be at most 4 base64 strings' });
+    }
+    const clamp = (v, lo, hi, d) => (Number.isFinite(Number(v)) ? Math.min(hi, Math.max(lo, Number(v))) : d);
+    try {
+      const text = await llm.generate({
+        prompt,
+        images,
+        maxTokens: clamp(maxTokens, 1, 2048, 256),
+        temperature: clamp(temperature, 0, 1.5, 0),
+      });
+      res.json({ status: 'success', text });
+    } catch (e) {
+      res.status(502).json({ status: 'error', message: e.message });
+    }
   });
 
   app.use(API_PATH, api);

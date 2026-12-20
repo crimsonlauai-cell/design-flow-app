@@ -94,6 +94,111 @@ export function createNextcloud({ url, user, password, root }, fetchImpl = fetch
       return [...folder, name];
     },
 
+    /**
+     * Delete one file for good, then remove each parent folder the delete left
+     * empty, walking up — so deleting the last file of a submission also takes
+     * away its Stage folder and its "Package Submission" folder. The root is
+     * never removed. A file that is already gone counts as deleted.
+     * @returns {Promise<{deleted:boolean, prunedFolders:string[]}>}
+     */
+    async remove(path) {
+      checkSegments(path);
+      const res = await call('DELETE', path);
+      if (res.status !== 204 && res.status !== 200 && res.status !== 404) {
+        throw new DmsError(`Nextcloud could not delete "${path[path.length - 1]}" (HTTP ${res.status})`);
+      }
+      const prunedFolders = [];
+      for (let depth = path.length - 1; depth >= 1; depth -= 1) {
+        const folder = path.slice(0, depth);
+        // eslint-disable-next-line no-await-in-loop
+        const list = await call('PROPFIND', folder, { headers: { Depth: '1' } });
+        if (list.status === 404) continue; // already gone; keep walking up
+        if (list.status !== 207) break;
+        // eslint-disable-next-line no-await-in-loop
+        const xml = await list.text();
+        const entries = (xml.match(/<d:response>/gi) || []).length;
+        if (entries > 1) break; // the folder itself plus at least one child
+        // eslint-disable-next-line no-await-in-loop
+        const del = await call('DELETE', folder);
+        if (del.status !== 204 && del.status !== 200) break;
+        const id = folder.join('/');
+        // Forget it (and anything under it), or the next upload would skip MKCOL.
+        for (const k of [...known]) if (k === id || k.startsWith(`${id}/`)) known.delete(k);
+        prunedFolders.push(id);
+      }
+      return { deleted: res.status !== 404, prunedFolders };
+    },
+
+    /**
+     * The public, read-only link to one file (SCL, 2026-12-21): no password,
+     * no expiry. One link per file — an existing public link is handed back
+     * rather than a second one made, so everyone who copies the link of a file
+     * shares the same URL. Deleting the file kills the link.
+     *
+     * `title` becomes the link's label, which Nextcloud shows the RECIPIENT
+     * as the page title — so it is the file's friendly name, nothing else.
+     * `audit` (who shared it, when) is written as a comment on the file when
+     * a NEW link is made: comments are seen only by users signed in to the
+     * account, never on the public page. (A first build put the audit line in
+     * the label and the recipient saw it — 2026-12-21.)
+     * @returns {Promise<{url:string, created:boolean}>}
+     */
+    async shareLink(path, { title, audit } = {}) {
+      checkSegments(path);
+      const ocs = `${url}/ocs/v2.php/apps/files_sharing/api/v1/shares`;
+      const filePath = `/${[...rootSegments, ...path].join('/')}`;
+      const headers = { Authorization: auth, 'OCS-APIRequest': 'true', Accept: 'application/json' };
+      const read = async (res) => {
+        if (res.status === 401) throw new DmsError('Nextcloud refused the API login (check server/.env)', 502);
+        const body = await res.json().catch(() => null);
+        const code = body?.ocs?.meta?.statuscode;
+        if (res.status === 404 || code === 404) throw new DmsError('File not found', 404);
+        if (!res.ok || (code && code !== 200 && code !== 100)) {
+          throw new DmsError(`Nextcloud could not share the file (${body?.ocs?.meta?.message || `HTTP ${res.status}`})`);
+        }
+        return body.ocs.data;
+      };
+
+      const existing = await read(
+        await fetchImpl(`${ocs}?format=json&path=${encodeURIComponent(filePath)}`, { headers })
+      );
+      const link = (Array.isArray(existing) ? existing : []).find((s) => Number(s.share_type) === 3 && s.url);
+      if (link) return { url: link.url, created: false };
+
+      const made = await read(
+        await fetchImpl(`${ocs}?format=json`, {
+          method: 'POST',
+          headers: { ...headers, 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({
+            path: filePath,
+            shareType: '3', // public link
+            permissions: '1', // read only
+            ...(title ? { label: String(title).slice(0, 250) } : {}),
+          }),
+        })
+      );
+      if (!made?.url) throw new DmsError('Nextcloud made the share but returned no link');
+      if (audit) await this.comment(path, audit).catch(() => {}); // the link stands even if the note fails
+      return { url: made.url, created: true };
+    },
+
+    /** Leave a comment on a file, visible only to signed-in users of the account. */
+    async comment(path, message) {
+      checkSegments(path);
+      const prop = await call('PROPFIND', path, {
+        headers: { Depth: '0', 'Content-Type': 'application/xml' },
+        body: '<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:prop><oc:fileid/></d:prop></d:propfind>',
+      });
+      const fileId = (await prop.text()).match(/<oc:fileid>(\d+)<\/oc:fileid>/)?.[1];
+      if (!fileId) throw new DmsError('Could not find the file id for the comment');
+      const res = await fetchImpl(`${url}/remote.php/dav/comments/files/${fileId}`, {
+        method: 'POST',
+        headers: { Authorization: auth, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ actorType: 'users', verb: 'comment', message: String(message).slice(0, 1000) }),
+      });
+      if (res.status !== 201) throw new DmsError(`Nextcloud did not take the comment (HTTP ${res.status})`);
+    },
+
     /** @returns {Promise<Response>} the Nextcloud response, body unread. */
     async download(path) {
       checkSegments(path);

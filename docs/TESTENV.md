@@ -29,7 +29,8 @@ Browser ── https://apptest.kinwing.com.hk/design/      React build (Vite, ba
 | Folder on server | `~/Design-Flow` |
 | Database | schema `design_platform` (phpMyAdmin: https://apptest.kinwing.com.hk/phpmyadmin/) |
 | PM2 names | `design-flow-web`, `design-flow-api` |
-| Nextcloud | site and account from IT; root folder `UAT_Design` |
+| Nextcloud | `https://nextcloud.kinwing.com.hk`, the Design team account from IT; root folder `UAT_Design` |
+| Language model | IT's vLLM serving `qwen3.5-9b` at `https://temp-llm-api.kinwing.com.hk/v1` (OpenAI-compatible; key from IT, in `server/.env` only) |
 
 ## Running it on your own PC
 
@@ -46,6 +47,11 @@ Browser ── https://apptest.kinwing.com.hk/design/      React build (Vite, ba
    `db` and `dms` should both be `true`.
 6. Start the site: `npm run dev` in the root, open http://localhost:5175/design/. Vite
    forwards `/designapi` to the API.
+
+After the first setup, steps 4–6 are one command: `npm run up` (or double-click
+`scripts\dev-up.cmd`). It opens the tunnel window for your SSH password, starts the API and
+the site in their own windows, skips whatever is already running, and opens the browser
+once `db` and `dms` are both `true` (it also reports the language model, `llm`, without blocking on it). `npm run down` stops all three.
 
 Without a database or Nextcloud: `npm test` in `server/` exercises the whole API against a
 fake Nextcloud, and `VITE_STORAGE_MODE=local` runs the site on browser storage alone.

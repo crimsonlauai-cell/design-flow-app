@@ -22,3 +22,6 @@ build
 .DS_Store
 Thumbs.db
 .gstack/
+
+# Real project documents used for local testing — this repo is public
+Resource/Project doc/

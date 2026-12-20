@@ -81,12 +81,19 @@ ISO 9001 審核文件。
 
 右上角可以切換身份。
 
-| 角色 | 可以做 |
-|---|---|
-| **Design Team** | 全部操作：建立 package / submission、上傳、回覆、改期限（要填原因）、記錄完成日期 |
-| **Internal Reviewer** | 只可以喺 Stage 1 嘅 Internal Review 留言（QS / Tender / Procurement / Site Team） |
-| **Management** | 唯讀，睇 Dashboard |
-| **System Admin** | 全部，另加 Cleanup Queue |
+2026-12-21 起嘅角色（將來接公司人力系統時會變成權限 group）：
+
+| 角色 | 文件 | 留言 | 修改內容 | Calendar |
+|---|---|---|---|---|
+| **Design Team** | 開、下載、🔗 Copy link | Stage 1／2／3 | 全部 | ✓ |
+| **Management** | 開、下載 | Stage 1／2 | ✗ | ✓ |
+| **Site Management** | 開、下載 | Stage 1／2 | ✗ | ✓ |
+| **General** | 開、下載 | Stage 1／2 | ✗ | ✗ |
+| **System Admin** | 全部 | 全部 | 全部 | ✓ |
+
+- Stage 1 留言嘅「部門」（QS／Tender／Procurement／Site Team／Others）係選填。
+- 非 Design Team 喺 Stage 2 留言，來源自動記做「Internal — 姓名（角色）」，唔會同顧問意見混埋。
+- 以前揀咗 **Internal Reviewer** 嘅同事，下次打開會自動變成 General；舊記錄保留原本角色字眼。
 
 ### 誰可以改、誰可以刪
 
@@ -152,6 +159,29 @@ ISO 9001 審核文件。
 
 完成 Stage 1 = 填「Date sent out to Consultant」。
 
+#### Incoming Design Materials 嘅 Email 分頁
+
+資料係經電郵收到嘅話，用上傳區頂部嘅 **Email** 分頁，唔使逐個附件自己登記。
+
+1. 由 Outlook 將郵件拖到桌面（會變成 `.msg`），再拖入 Email 分頁。`.eml` 都得，一次可以拖幾封。
+2. 系統喺瀏覽器拆開郵件，將**內文**交畀公司 AI（Qwen）讀，每封出一張預覽卡：
+   - **Received from** —— 真正發出資料嗰間公司或政府部門（例如「Arcadis Hong Kong Limited」、「Buildings Department」）。同事轉寄嘅郵件，會搵返轉寄入面原本嘅外部寄件方。AI 判斷唔到就留空、標黃，要你自己填先可以 Save。
+   - **同事自己發出嘅郵件**（地盤量度、PM 指示等）填「公司 – 部門」，例如「Kin Wing – Site Team」。公司由電郵 domain 決定，部門由簽名讀出；簽名冇寫部門就只填公司。同事 **RE:** 回覆外部郵件，當係同事自己嘅訊息；**FW:** 轉寄先當外部郵件。
+   - **Received date** —— 郵件日期（香港時間）。
+   - **Remark** —— 英文一段、中文一段：寄件人、主旨、摘要（對方要我哋做咩、幾時要）。人名、公司名、地名、項目名保留英文 —— 系統翻譯前會鎖住呢啲名，AI 改唔到。
+   - **附件清單** —— 簽名檔圖片、公司 logo 會自動剔走，收埋喺「已自動剔除」入面，剔錯可以剔返。漏咗嘅就自己剔走。
+3. 核對、改好，撳 **Save** 先會上傳。之前乜都唔會留低。
+
+Save 之後，**一封郵件就係一項 Incoming、一個 Remark**。附件收埋喺嗰項入面，以原檔名顯示，每個都可以即時開（PDF）或者下載（下載返嚟用返原檔名）。
+
+Incoming Design Materials 嘅列表**每項都係摺埋**，只顯示一行：編號、寄件方、途徑、主旨或檔名、📎 附件數、收到日期。撳一下先展開 Remark 同附件；右上角有「Expand all / Collapse all」。
+
+- **同一封郵件重複拖入**（例如兩位同事都收到）：同一個 submission 已經登記過嘅話，預覽卡會標紅，預設唔存，要剔「Save it anyway」先存。
+- **AI 暫時用唔到**：照樣拆郵件、抽附件。Received from 暫時填寄件人 domain，摘要留空自己補，或者撳「Retry AI」。
+- **刪除郵件會連同佢所有附件一齊永久刪除**，刪之前會彈警告。
+- zip / rar / 7z 原樣存成一項，唔會解壓；郵件入面夾住嘅另一封郵件都係原樣存成一項。
+- 內部 domain（`kinwing.com.hk`、`lab-tech.com.hk`、`kwproject.com.hk`、`driltech.com.hk`）永遠唔會當外部 party。漏咗嘅 domain 喺 `src/lib/internalParties.js` 加。
+
 ### Stage 2 — Submission Stage（顧問）
 
 **呢個 Stage 係同顧問打交道，唔係當局。**
@@ -207,7 +237,9 @@ ISO 9001 嘅發出登記表，一個矩陣：**每個 Issue 一個直行，每�
 - 喺 Stage 2 完成時觸發
 - Issue 編號按 sheet 分開排：Foundation = `F1`、`F2`…，ELS = `E1`…，Pile Cap = `PC1`…，Report = `R1`…
 - **Report 同 Drawings 係兩張獨立嘅表，用獨立嘅剔選同日期。**上傳 drawings 唔會郁到 Report 嗰張，反之亦然
-- **Issue 編號可以撳** —— 直接開返嗰次發出嘅檔案
+- **Issue 編號可以撳** —— 直接開返嗰次發出嘅成套檔案
+- **每張圖都有自己嘅單頁 PDF**：Save 入 Register 時，系統按 AI 讀到嘅頁數將成套 Drawings 拆成每張一個檔（例如 `P4013_FD-01_Rev E_(F3).pdf`），放喺成套檔旁邊嘅 `Register F3/`。每格 Revision 旁邊有 👁 開、🔗 Copy link、⬇ 下載。Report 唔拆。
+- 刪除 Issue／清 sheet 再 Save，嗰批單張圖連分享連結一齊刪走
 
 ### Report 參考編號同標題自動讀取
 
@@ -233,7 +265,7 @@ ISO 9001 嘅發出登記表，一個矩陣：**每個 Issue 一個直行，每�
 即時完成，準確度接近百分百，**唔需要任何 AI 模型**，離線都行。
 
 **2. 掃描件 / 純圖片 PDF —— 用 AI 睇圖**
-冇文字可讀，系統會用本機模型望住 title block 讀出嚟，每頁約 5 秒。呢條路**需要模型接得通**，
+冇文字可讀，系統會用公司 AI 模型（IT 提供嘅 Qwen）望住 title block 讀出嚟，每頁數秒。呢條路**需要模型接得通**，
 接唔通會提示你自己打。
 
 > **AI 睇圖讀出嚟嘅行一律標記為需要覆核（黃色底）。** 實測顯示模型偶爾會將 `FD-08` 讀成
@@ -259,7 +291,11 @@ ISO 9001 嘅發出登記表，一個矩陣：**每個 Issue 一個直行，每�
 3. **圖則行上面有兩行固定行**：Approval Letter、Disapproval Letter
 4. **Decision 編號用 `AR-01`、`AR-02`**，刻意同 Register 嘅 Issue 編號（`F1`、`E1`）唔同款，避免混淆
 
-每個有檔案嘅格都有連結：Decision 標題 → 該次嘅批准圖則；信件行嘅剔 → 該封信。
+每個有檔案嘅格都有連結：Decision 標題 → 該次嘅批准圖則；信件行嘅剔 → 該封信。**批准圖則同樣拆成單張**（例如 `P4013_FD-01_Rev E_(Approved 2026-03-15).pdf`），每格有 👁 🔗 ⬇。
+
+### 🔗 Copy link（分享連結）
+
+凡有文件嘅地方，👁 旁邊都有 🔗（只限 Design Team 同 Admin）。撳一下就複製 Nextcloud 公開連結：**只讀、冇密碼、冇到期日**，對方唔使登入就可以喺瀏覽器睇 PDF 或下載。同一個檔案永遠係同一條連結；檔案刪除後連結即失效。第一個建立連結嘅人同日期，會寫喺 Nextcloud 嗰個檔案嘅留言（只有登入 Design Team 帳號先睇到，對方睇唔到）。
 
 **同一條 submission 只會佔一個直行。** 如果重新生成，系統會先問你要唔要覆蓋，唔會靜靜雞加多個直行。
 
@@ -307,16 +343,16 @@ Design Quality Plan 嘅 Design Change 頁有個 **Read materials with AI** 掣�
 
 按下之後：
 
-1. 逐份 incoming material 抽取文字（PDF、Word `.docx`、Excel `.xlsx`、Outlook `.eml`、CAD `.dxf`）
-2. 交畀本機模型撮要成一句「Description of Change」
+1. 逐份 incoming material 抽取文字（PDF、Word `.docx`、Excel `.xlsx`、郵件 `.eml` / `.msg`、CAD `.dxf`）
+2. 交畀公司 AI 模型（Qwen）撮要成一句「Description of Change」
 
-**讀唔到嘅格式會明明白白話你知，唔會靜靜雞當空白**：`.zip`、`.rar`、`.7z`、`.msg`、`.dwg` 會列出跳過原因。（`.dwg` 係專有壓縮二進位格式，讀唔到；`.dxf` 就得。）
+**讀唔到嘅格式會明明白白話你知，唔會靜靜雞當空白**：`.zip`、`.rar`、`.7z`、`.dwg` 會列出跳過原因。（`.dwg` 係專有壓縮二進位格式，讀唔到；`.dxf` 就得。）
 
 重複撳唔會產生重複行 —— 每份材料按 ID 對位更新。
 
-### 如果見到黃色「local model not running」
+### 如果見到黃色「AI model not reachable」
 
-代表接駁唔到本機模型。**文字抽取照樣完成**，只係冇 AI 撮要，你自己打 description 就得。
+代表暫時接駁唔到公司 AI 模型（IT 提供嘅 Qwen）。**文字抽取照樣完成**，只係冇 AI 撮要，你自己打 description 就得。
 
 > **測試版注意**：AI 撮要需要接駁一個模型服務。如果冇配置，呢個功能會顯示上述提示，其餘所有功能不受影響。
 

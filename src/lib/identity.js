@@ -23,14 +23,26 @@ const IDENTITY_KEY = 'designflow.identity';
 const ROSTER_KEY = '_roster';
 
 /** Roles a tester may pick for themselves. Admin is deliberately not offered. */
-export const SELECTABLE_ROLES = [ROLES.DESIGN, ROLES.REVIEWER, ROLES.MANAGEMENT];
+export const SELECTABLE_ROLES = [ROLES.GENERAL, ROLES.DESIGN, ROLES.SITE, ROLES.MANAGEMENT];
+
+const KNOWN_ROLES = new Set(Object.values(ROLES));
+
+/**
+ * A remembered role from before the 2026-12-21 role set. "Internal Reviewer"
+ * became General; anything unrecognised falls back to General too, the
+ * least-privileged role, rather than to Design Team.
+ */
+export function upgradeRole(role) {
+  if (!role) return ROLES.DESIGN;
+  return KNOWN_ROLES.has(role) ? role : ROLES.GENERAL;
+}
 
 export function readIdentity() {
   try {
     const raw = localStorage.getItem(IDENTITY_KEY);
     if (!raw) return null;
     const id = JSON.parse(raw);
-    return id?.name ? { name: id.name, role: id.role || ROLES.DESIGN } : null;
+    return id?.name ? { name: id.name, role: upgradeRole(id.role) } : null;
   } catch {
     return null;
   }

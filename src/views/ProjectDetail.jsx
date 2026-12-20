@@ -570,6 +570,7 @@ export default function ProjectDetail() {
   const updateSubmission = useStore((s) => s.updateSubmission);
   const deleteSubmission = useStore((s) => s.deleteSubmission);
   const deletePackage = useStore((s) => s.deletePackage);
+  const pushNotification = useStore((s) => s.pushNotification);
   const addSubmission = useStore((s) => s.addSubmission);
   const loadProjectSubmissionStates = useStore((s) => s.loadProjectSubmissionStates);
   const unreadableSubmissions = useStore((s) => s.unreadableSubmissions);
@@ -934,8 +935,12 @@ export default function ProjectDetail() {
               <Button
                 variant="danger"
                 onClick={async () => {
-                  await deleteSubmission(projectId, subDelete.pkg.id, subDelete.submission.id);
-                  setSubDelete(null);
+                  try {
+                    await deleteSubmission(projectId, subDelete.pkg.id, subDelete.submission.id);
+                    setSubDelete(null);
+                  } catch (e) {
+                    pushNotification({ kind: 'system', title: 'Submission not fully deleted', body: e?.message || String(e) });
+                  }
                 }}
               >
                 Delete Submission
@@ -955,11 +960,11 @@ export default function ProjectDetail() {
               <div className="text-xs leading-relaxed text-red-800">
                 <p>
                   This submission holds{' '}
-                  <strong>{(subDelete.state.records || []).length} record(s)</strong>. Uploaded files are NOT
-                  deleted from Drive — every one is sent to the Cleanup Queue so an Admin can deal with it.
+                  <strong>{(subDelete.state.records || []).length} record(s)</strong>. All of them, and every
+                  uploaded file, are deleted for good — from the database and from Nextcloud. This cannot be undone.
                 </p>
                 <p className="mt-1">
-                  此 submission 尚有紀錄。Drive 上的檔案不會刪除，會全數移入 Cleanup Queue 由 Admin 處理。
+                  此 submission 尚有紀錄。所有紀錄及已上傳文件會從資料庫及 Nextcloud 永久刪除，無法復原。
                 </p>
               </div>
             </div>
@@ -980,8 +985,12 @@ export default function ProjectDetail() {
               <Button
                 variant="danger"
                 onClick={async () => {
-                  await deletePackage(projectId, confirmDelete.id);
-                  setConfirmDelete(null);
+                  try {
+                    await deletePackage(projectId, confirmDelete.id);
+                    setConfirmDelete(null);
+                  } catch (e) {
+                    pushNotification({ kind: 'system', title: 'Package not fully deleted', body: e?.message || String(e) });
+                  }
                 }}
               >
                 Delete Package
@@ -997,8 +1006,9 @@ export default function ProjectDetail() {
               <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-status-red" />
               <p className="text-xs leading-relaxed text-red-800">
                 This package still holds{' '}
-                <strong>{submissionsOf(confirmDelete.id).length} submission(s)</strong>. Deleting it removes them
-                from the list along with their target dates. Files already uploaded to Drive are not deleted.
+                <strong>{submissionsOf(confirmDelete.id).length} submission(s)</strong>. Deleting it deletes all of
+                them for good — every record from the database and every uploaded file from Nextcloud. This cannot
+                be undone.
               </p>
             </div>
           )}

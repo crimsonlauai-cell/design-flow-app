@@ -1,6 +1,7 @@
 // ---------------------------------------------------------------------------
-// CMP mock data. Until the company CMP exposes an API, projects are seeded here
-// from the Resource/Mock Data screenshots. Shapes mirror what we expect CMP to
+// CMP mock data — DEVELOPMENT ONLY. Until the company CMP exposes an API, projects
+// are seeded here from the Resource/Mock Data screenshots. On 用家體驗場 / UAT the
+// project list comes from another database instead, and this file goes. Shapes mirror what we expect CMP to
 // hand us so the swap is a data-source change, not a refactor. Packages and
 // submissions are NOT here — the Design Team chooses them per project (see store).
 //
@@ -145,6 +146,54 @@ export const mockProjects = [
       design: 'Liang Xinchao (Kyle)',
       projectSecretary: 'Cheung Siu Lai (Emily)',
       pqs: 'Lam Wing In (Wing)',
+      plantRepresentative: '',
+      procurement: 'Lun Yik Wun (Rachel)',
+      electrician: '',
+    },
+  },
+  {
+    id: 'P4143A',
+    tenderCode: 'T4143A',
+    name: 'No. 306 Tung Chau Street',
+    shortName: 'TungChauStreet306',
+    nameChinese: '通州街306號',
+    type: 'Project',
+    status: 'Active',
+    description:
+      'Design and Construction of Foundation, ELS System and Pile Cap Works for Proposed Residential Development at 306 – 312 Tung Chau Street, Cheung Sha Wan',
+    formalName:
+      'Design and Construction of Foundation, ELS System and Pile Cap Works for Proposed Residential Development at 306 – 312 Tung Chau Street, Cheung Sha Wan',
+    commencementDate: '',
+    completionDate: '',
+    companyNameEnglish: 'Kin Wing Foundations Limited',
+    companyNameChinese: '建榮地基有限公司',
+    companyCode: 'KWF',
+    district: 'Kowloon',
+    districtDetail: 'Sham Shui Po District · Sham Shui Po',
+    address: '306 – 312 Tung Chau Street, Cheung Sha Wan, Kowloon',
+    siteLatitude: '22.328705263168118',
+    siteLongitude: '114.15761586474181',
+    googleMapLink: 'https://maps.app.goo.gl/fK7DisuC79b1GjN89',
+    client: 'Sanfield (Management) Limited',
+    architect: 'Sanfield (Management) Limited',
+    mainContractor: 'Kin Wing Foundations Limited',
+    consultant: '',
+    structuralEngineer: 'Sanfield (Management) Limited',
+    geotechnicalEngineer: 'WSP Hong Kong Limited',
+    qs: 'Sanfield (Management) Limited',
+    scopeOfWorks: 'Bored Piles, Sheet Piles, ELS and Pile Cap Works',
+    projectEmail: '',
+    director: 'Wai Hon Man',
+    keyPersons: {
+      pd: '',
+      eic: 'Lee Ka Man (Alvin)',
+      pic: 'Lee Ka Man (Alvin)',
+      safety: '',
+      siteRepresentative: 'Chan Hiu Laam (Adam)',
+      qa: 'Chiu Miu Sum Zoe',
+      design: 'Chan Wai Lok (Mars)',
+      projectSecretary: 'Tam Kit Yi (Kit)',
+      pqs: 'Cheung Yee Man (Tobey)',
       plantRepresentative: '',
       procurement: 'Lun Yik Wun (Rachel)',
       electrician: '',

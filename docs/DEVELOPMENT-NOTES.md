@@ -493,7 +493,7 @@ cursor、focus-visible、reduced-motion，全部係正確性同可用性，冇�
    冇任何驗證
 3. **接登入同權限控制** —— `lib/permissions.js` 嘅規則（誰改得、誰刪得）可以保留，
    只需要將「currentUser 係邊個」換成真身份
-4. **AI 撮要搬去 server 端** —— 目前係瀏覽器直接打本機 Ollama
+4. ~~**AI 撮要搬去 server 端**~~ —— 2026-12-18 已完成：全部 AI 經 `/designapi/ai` 用 IT 嘅 Qwen，key 只喺 server
 
 ### 唔好郁嘅嘢
 
@@ -534,7 +534,7 @@ src/
 │   ├── dates.js               本地時間日期處理 —— 一定要用呢個
 │   ├── naming.js              Drive 資料夾層次 + 檔名
 │   ├── permissions.js         角色能力 + 擁有權
-│   ├── localModel.js          本機模型 endpoint + 呼叫（撮要同讀圖共用）
+│   ├── aiModel.js             AI 呼叫，經 /designapi/ai 用 IT 嘅 Qwen（撮要、讀圖、讀封面共用）
 │   ├── drawingExtract.js      文字層抽圖號／標題／Revision，掃描件用 vision 補
 │   ├── materialRead.js        PDF/DOCX/XLSX/EML/DXF 文字抽取
 │   ├── summarise.js           本機模型撮要

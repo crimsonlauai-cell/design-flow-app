@@ -1,5 +1,6 @@
 import * as pdfjs from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url';
+import { parseMailFile } from './mailParse';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -21,7 +22,6 @@ export const SKIP_REASONS = {
   zip: 'Archive — unpack it and log the individual files instead',
   rar: 'Archive — unpack it and log the individual files instead',
   '7z': 'Archive — unpack it and log the individual files instead',
-  msg: 'Outlook .msg is a binary format — save the mail as .eml or PDF',
   // DWG is a proprietary compressed binary (AC1024 = AutoCAD 2010 and similar);
   // its text cannot be recovered without a converter. DXF, by contrast, IS
   // readable — see readDxf below.
@@ -36,7 +36,7 @@ export function extOf(fileName) {
 export function canRead(fileName) {
   const ext = extOf(fileName);
   if (SKIP_REASONS[ext]) return { ok: false, reason: SKIP_REASONS[ext] };
-  if (['pdf', 'docx', 'xlsx', 'eml', 'dxf', 'txt', 'csv', 'md'].includes(ext)) return { ok: true };
+  if (['pdf', 'docx', 'xlsx', 'eml', 'msg', 'dxf', 'txt', 'csv', 'md'].includes(ext)) return { ok: true };
   if (['doc', 'xls'].includes(ext)) {
     return { ok: false, reason: 'Legacy binary Office format — re-save as .docx / .xlsx' };
   }
@@ -206,29 +206,24 @@ function readDxf(bytes) {
   return { text: tidy(clean.join('\n') + layerLine) };
 }
 
-/** Minimal MIME decode: headers plus the first text part. */
-function readEml(bytes) {
-  const raw = new TextDecoder().decode(bytes);
-  const head = raw.slice(0, raw.search(/\r?\n\r?\n/) + 1);
-  const pick = (k) => (head.match(new RegExp(`^${k}:\\s*(.+)$`, 'im')) || [])[1] || '';
-  let body = raw.slice(head.length);
-
-  if (/Content-Transfer-Encoding:\s*quoted-printable/i.test(head)) {
-    body = body.replace(/=\r?\n/g, '').replace(/=([0-9A-F]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)));
-  }
-  // Multipart: take the first text/plain section rather than the whole envelope.
-  const plain = body.match(/Content-Type:\s*text\/plain[\s\S]*?\r?\n\r?\n([\s\S]*?)(?:\r?\n--|\s*$)/i);
-  if (plain) body = plain[1];
-  body = body.replace(/<[^>]+>/g, ' ');
-
+/**
+ * A saved mail (.eml or Outlook .msg): headers, body and the names of its
+ * attachments. Uses the same parser as the Email tab, so the two never
+ * disagree about what a mail says.
+ */
+async function readMail(fileName, bytes) {
+  const mail = await parseMailFile(new File([bytes], fileName));
+  const kept = mail.attachments.filter((a) => !a.excludeReason).map((a) => a.name);
   const header = [
-    pick('Subject') && `Subject: ${pick('Subject')}`,
-    pick('From') && `From: ${pick('From')}`,
-    pick('Date') && `Date: ${pick('Date')}`,
+    mail.subject && `Subject: ${mail.subject}`,
+    mail.from?.email && `From: ${[mail.from.name, `<${mail.from.email}>`].filter(Boolean).join(' ')}`,
+    mail.sentAt && `Date: ${mail.sentAt}`,
+    kept.length && `Attachments: ${kept.join('; ')}`,
   ]
     .filter(Boolean)
     .join('\n');
-  return { text: tidy(`${header}\n\n${body}`), subject: pick('Subject') };
+  if (!mail.text && !header) throw new Error('The email holds no readable text');
+  return { text: tidy(`${header}\n\n${mail.text}`), subject: mail.subject };
 }
 
 /**
@@ -254,7 +249,8 @@ export async function readMaterial(fileName, bytes) {
     case 'xlsx':
       return readXlsx(bytes);
     case 'eml':
-      return readEml(bytes);
+    case 'msg':
+      return readMail(fileName, bytes);
     case 'dxf':
       return readDxf(bytes);
     default:
@@ -262,4 +258,4 @@ export async function readMaterial(fileName, bytes) {
   }
 }
 
-export const __test = { readZipEntries, readEml, tidy };
+export const __test = { readZipEntries, tidy };

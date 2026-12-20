@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Bell, ChevronDown, ShieldCheck, LayoutDashboard, TriangleAlert, Trash2, LogOut, CalendarDays } from 'lucide-react';
+import { Bell, ChevronDown, ShieldCheck, LayoutDashboard, TriangleAlert, LogOut, CalendarDays } from 'lucide-react';
 import { canSeeCalendar } from '../views/DesignCalendar';
 import { useStore } from '../store/useStore';
 import { ROLES } from '../models/schema';
@@ -192,15 +192,6 @@ export default function MainLayout({ children }) {
               >
                 <CalendarDays className="h-4 w-4" />
                 Calendar
-              </Link>
-            )}
-            {isAdmin && (
-              <Link
-                to="/cleanup"
-                className="flex items-center gap-1.5 rounded-full px-3 py-2 text-sm font-medium text-slate-600 hover:bg-white/70"
-              >
-                <Trash2 className="h-4 w-4" />
-                Cleanup
               </Link>
             )}
           </nav>

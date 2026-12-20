@@ -1,17 +1,16 @@
 // ---------------------------------------------------------------------------
 // Summarise an incoming design material into the one short phrase the Design
-// Change page wants, using the LOCAL model. Nothing leaves the machine.
+// Change page wants, using IT's Qwen model through our own API. The extracted
+// text goes to the company's model on the company network — never to an
+// outside AI service.
 //
-// The browser talks to Ollama directly — it serves permissive CORS on
-// 127.0.0.1, so no sidecar process is needed.
-//
-// Endpoint resolution and the raw call live in lib/localModel.js, shared with
-// the drawing title-block reader.
+// The raw call lives in lib/aiModel.js, shared with the drawing title-block
+// reader and the report-cover reader.
 // ---------------------------------------------------------------------------
 
-import { generate } from './localModel';
+import { generate } from './aiModel';
 
-export { modelAvailable } from './localModel';
+export { modelAvailable } from './aiModel';
 
 /** How much of a document to send. Enough to characterise it, small enough to stay fast. */
 const MAX_CHARS = 6000;

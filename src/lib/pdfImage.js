@@ -1,7 +1,7 @@
 import * as pdfjs from 'pdfjs-dist';
 
 // ---------------------------------------------------------------------------
-// Turning a PDF page into images the local model can look at. Shared by the
+// Turning a PDF page into images the language model can look at. Shared by the
 // drawing title-block reader and the report cover reader — both learned the
 // same lesson the hard way, so it lives in one place now.
 //
@@ -26,8 +26,11 @@ import * as pdfjs from 'pdfjs-dist';
  * The slow path stays for a page that has neither text nor a single dominant
  * image (rare: a vector drawing with the title block converted to outlines).
  */
-export async function pageRaster(page) {
-  try {
+export async function pageRaster(page, { render = false } = {}) {
+  // `render`: draw the page itself. Needed for a VECTOR sheet whose text layer
+  // lacks a value: its title block is line-work, and the largest embedded
+  // picture on such a page is a photo or logo, not the sheet.
+  if (!render) try {
     const ops = await page.getOperatorList();
     let best = null;
     for (let i = 0; i < ops.fnArray.length; i += 1) {

@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Loader2, Save, Plus, X, ScanLine, AlertTriangle, FileText, PenLine } from 'lucide-react';
 import { RECORD_TYPES, DOC_TYPES, STAGES } from '../models/schema';
 import { useStore } from '../store/useStore';
 import { getStorage, base64ToBytes } from '../services/storage';
 import { extractDrawingsSmart } from '../lib/drawingExtract';
+import { splitDrawingSet } from '../lib/drawingSplit';
 import { extractReportCover } from '../lib/reportCover';
 import {
   REPORT_SHEET,
@@ -80,6 +81,9 @@ export default function OutgoingIssueModal({ project, pkg, submission, records, 
   const [drawings, setDrawings] = useState([]);
   const [register, setRegister] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const [splitProgress, setSplitProgress] = useState('');
+  const setBytes = useRef(null); // the issued drawing set, as read
 
   // The Report and the Drawings are SEPARATE documents that merely happen to be
   // issued at the same moment. Each goes to its own sheet, on its own date, and
@@ -162,6 +166,8 @@ export default function OutgoingIssueModal({ project, pkg, submission, records, 
       }
       try {
         const { base64 } = await getStorage().fetchDocument(dwgRec.fileUrl);
+        // Kept for Save, which cuts one PDF per drawing out of this set.
+        setBytes.current = base64ToBytes(base64);
         // Text layer first; a scanned sheet falls back to reading the image.
         const { rows, usedVision, modelMissing } = await extractDrawingsSmart(
           base64ToBytes(base64),
@@ -211,8 +217,27 @@ export default function OutgoingIssueModal({ project, pkg, submission, records, 
 
   const save = async () => {
     setSaving(true);
+    let uploaded = []; // single-drawing files made by this save, taken back if it fails
     try {
       const next = { ...register, sheets: { ...register.sheets } };
+
+      // One PDF per drawing, cut from the issued set at the page the reader
+      // found it on (SCL, 2026-12-21). Named after the issue this save is
+      // about to create.
+      let singles = new Map();
+      if (willWriteDrawings && setBytes.current) {
+        const issueNo = nextIssueNo(next.sheets[sheetKey] || dwgSheet || { issues: [] }, sheetKey);
+        const split = await splitDrawingSet({
+          bytes: setBytes.current,
+          setFileUrl: dwgRec.fileUrl,
+          projectId: project.id,
+          tag: issueNo,
+          entries: usableDrawings.map((d) => ({ drawingNo: d.drawingNo.trim(), revision: (d.revision || '-').trim(), page: d.page })),
+          onProgress: (done, total) => setSplitProgress(`Cutting single drawings ${done} / ${total}…`),
+        });
+        singles = split.files;
+        uploaded = split.uploaded;
+      }
       const src = (rec) => ({ packageId: pkg.id, submissionId: submission.id, version: rec?.version || '' });
 
       if (willWriteDrawings) {
@@ -225,6 +250,7 @@ export default function OutgoingIssueModal({ project, pkg, submission, records, 
             drawingNo: d.drawingNo.trim(),
             drawingTitle: d.drawingTitle.trim(),
             revision: (d.revision || '-').trim(),
+            file: singles.get(d.drawingNo.trim()) || null,
           })),
         });
       }
@@ -254,8 +280,13 @@ export default function OutgoingIssueModal({ project, pkg, submission, records, 
       });
       onSaved?.();
       onClose();
+    } catch (e) {
+      // The register was not written, so the cut drawings would point nowhere.
+      await Promise.all(uploaded.map((u) => getStorage().deleteDocument(u).catch(() => {})));
+      setSaveError(e?.message || 'Could not save the register.');
     } finally {
       setSaving(false);
+      setSplitProgress('');
     }
   };
 
@@ -270,6 +301,11 @@ export default function OutgoingIssueModal({ project, pkg, submission, records, 
       width="max-w-5xl"
       footer={
         <>
+          {(splitProgress || saveError) && (
+            <span className={`mr-auto text-xs ${saveError ? 'text-status-red' : 'text-slate-500'}`}>
+              {saveError || splitProgress}
+            </span>
+          )}
           <Button variant="secondary" onClick={onClose}>
             Skip for now
           </Button>
@@ -338,8 +374,8 @@ export default function OutgoingIssueModal({ project, pkg, submission, records, 
         <div className="mb-3 flex gap-2 rounded-lg bg-amber-50 p-3">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
           <p className="text-xs text-amber-800">
-            This PDF is scanned or image-only, so there is no text to read — and the local model is not
-            reachable to read it by sight. Type the rows in below.
+            This PDF is scanned or image-only, so there is no text to read — and the AI model is not
+            reachable right now to read it by sight. Type the rows in below.
           </p>
         </div>
       )}

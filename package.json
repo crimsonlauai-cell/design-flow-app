@@ -8,15 +8,20 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "up": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev-up.ps1",
+    "down": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev-up.ps1 -Stop"
   },
   "dependencies": {
+    "@kenjiuno/msgreader": "^1.29.0",
     "axios": "^1.7.9",
     "clsx": "^2.1.1",
     "date-fns": "^4.1.0",
     "framer-motion": "^11.15.0",
     "lucide-react": "^0.469.0",
+    "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^4.10.38",
+    "postal-mime": "^4.2.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-router-dom": "^7.1.1",

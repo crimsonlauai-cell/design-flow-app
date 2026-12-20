@@ -49,7 +49,7 @@ export default function ConfirmHost() {
         >
           <Icon className="h-5 w-5" />
         </span>
-        <p className="text-sm leading-relaxed text-slate-700">{cs.message}</p>
+        <p className="whitespace-pre-line text-sm leading-relaxed text-slate-700">{cs.message}</p>
       </div>
     </Modal>
   );

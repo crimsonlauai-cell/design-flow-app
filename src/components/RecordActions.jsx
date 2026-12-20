@@ -4,8 +4,8 @@ import HelpTip from './HelpTip';
 
 // ---------------------------------------------------------------------------
 // Edit / Delete controls for a single record. Rendered only when the current
-// user owns the record (ownership is decided by the caller). Delete routes
-// through the global confirm dialog, so nothing is removed on a single click.
+// user may change the record (decided by the caller via canChangeRecord).
+// Delete is permanent — record and file both go — so it always confirms.
 // ---------------------------------------------------------------------------
 
 export default function RecordActions({ onEdit, onDelete, confirmMessage, size = 'sm' }) {
@@ -15,7 +15,9 @@ export default function RecordActions({ onEdit, onDelete, confirmMessage, size =
   const askDelete = async () => {
     const ok = await confirm({
       title: 'Delete entry',
-      message: confirmMessage || 'Delete this entry? This cannot be undone.',
+      message:
+        confirmMessage ||
+        'Delete this entry for good? Its record is removed from the database and any file is deleted from Nextcloud. This cannot be undone.',
       confirmLabel: 'Delete',
     });
     if (ok) onDelete();
@@ -39,8 +41,7 @@ export default function RecordActions({ onEdit, onDelete, confirmMessage, size =
       >
         <Trash2 className={iconCls} />
       </button>
-      {/* These controls appear only on your OWN entries, and deleting does not
-          erase the file — both surprise people, so explain them here. */}
+      {/* Deleting is permanent and takes the file too — say so here. */}
       <HelpTip topic="deleteBehaviour" />
     </div>
   );

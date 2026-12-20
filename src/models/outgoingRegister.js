@@ -150,8 +150,13 @@ export function makeIssue({ no, date, source, file }) {
   };
 }
 
+/**
+ * A drawing row. `files[issueId]` is that drawing's own one-page PDF in that
+ * issue ({ fileUrl, fileName, page }), cut from the issued set (lib/drawingSplit).
+ * A row added by hand, or a drawing the reader found no page for, has none.
+ */
 export function makeDrawingRow({ drawingNo, drawingTitle }) {
-  return { id: mkId('row'), drawingNo: drawingNo || '', title: drawingTitle || '', cells: {} };
+  return { id: mkId('row'), drawingNo: drawingNo || '', title: drawingTitle || '', cells: {}, files: {} };
 }
 
 export function makeReportRow({ refNo, title }) {
@@ -245,7 +250,9 @@ export function removeIssue(sheet, issueId) {
       .map((r) => {
         const cells = { ...r.cells };
         delete cells[issueId];
-        return { ...r, cells };
+        const files = { ...(r.files || {}) };
+        delete files[issueId]; // the file itself goes when the register is saved
+        return { ...r, cells, files };
       })
       .filter((r) => Object.keys(r.cells).length > 0),
   };
@@ -261,10 +268,15 @@ export function applyIssue(sheet, sheetKey, { date, source, file, entries }) {
     const existing = findRow({ rows }, e.drawingNo);
     if (existing) {
       const i = rows.indexOf(existing);
-      rows[i] = { ...existing, cells: { ...existing.cells, [issue.id]: rev } };
+      rows[i] = {
+        ...existing,
+        cells: { ...existing.cells, [issue.id]: rev },
+        files: { ...(existing.files || {}), ...(e.file ? { [issue.id]: e.file } : {}) },
+      };
     } else {
       const row = makeDrawingRow({ drawingNo: e.drawingNo, drawingTitle: e.drawingTitle });
       row.cells[issue.id] = rev;
+      if (e.file) row.files[issue.id] = e.file;
       rows.push(row);
     }
   });

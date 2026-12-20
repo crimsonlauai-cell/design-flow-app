@@ -1,15 +1,16 @@
 import { useRef, useState } from 'react';
-import { FileText, PenLine, UploadCloud, Download, Loader2, Clock, Save, X, Check } from 'lucide-react';
+import { FileText, PenLine, UploadCloud, Loader2, Clock, Save, X, Check } from 'lucide-react';
 import { DOC_TYPES, RECORD_TYPES, createVersionRecord } from '../models/schema';
 import { useStore, submissionKeyOf } from '../store/useStore';
-import { uploadDocument, downloadDocument } from '../lib/upload';
-import { can, ACTIONS, ownsRecord } from '../lib/permissions';
+import { uploadDocument } from '../lib/upload';
+import { can, ACTIONS, canChangeRecord } from '../lib/permissions';
 import { Badge, Button, GlassCard, Input, TextArea } from './ui';
 import RecordActions from './RecordActions';
 import { todayISO } from '../lib/dates';
 import HelpTip from './HelpTip';
 import UploadProgress from './UploadProgress';
 import { draftProgress, slipLabel } from '../lib/targets';
+import FileActions from './FileActions';
 
 // ---------------------------------------------------------------------------
 // Dual-window uploader. Report and Drawings are ALWAYS two separate windows
@@ -56,7 +57,7 @@ function UploadWindow({
   const role = useStore((s) => s.role);
   const currentUser = useStore((s) => s.currentUser);
   const updateRecord = useStore((s) => s.updateRecord);
-  const flagRecord = useStore((s) => s.flagRecord);
+  const deleteRecord = useStore((s) => s.deleteRecord);
 
   const inputRef = useRef(null);
   const [editing, setEditing] = useState(null); // { id, note, keyDate }
@@ -153,7 +154,7 @@ function UploadWindow({
           // Records are newest-first; number them oldest-first so the running
           // number is stable — #01 is always the first file ever uploaded here.
           mine.map((r, i) => {
-            const owned = ownsRecord(role, currentUser, r);
+            const owned = canChangeRecord(role, currentUser, r);
             const isEditing = editing?.id === r.id;
             return (
               <div key={r.id} className="rounded-lg bg-white/70 px-3 py-2">
@@ -183,17 +184,11 @@ function UploadWindow({
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
-                    <button
-                      onClick={() => downloadDocument(r.fileUrl, r.fileName)}
-                      className="rounded-lg p-1.5 text-slate-500 transition hover:bg-brand-light hover:text-brand"
-                      title="Download"
-                    >
-                      <Download className="h-4 w-4" />
-                    </button>
+                    <FileActions fileUrl={r.fileUrl} fileName={r.fileName} />
                     {owned && (
                       <RecordActions
                         onEdit={() => setEditing({ id: r.id, note: r.note || '', keyDate: r.keyDate || '' })}
-                        onDelete={() => flagRecord(project.id, pkg.id, submission.id, r.id)}
+                        onDelete={() => deleteRecord(project.id, pkg.id, submission.id, r.id)}
                       />
                     )}
                   </div>

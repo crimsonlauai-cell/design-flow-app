@@ -1,6 +1,6 @@
 import * as pdfjs from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url';
-import { generate, parseJson, modelAvailable } from './localModel';
+import { generate, parseJson, modelAvailable } from './aiModel';
 import { pageRaster, cropToBase64 } from './pdfImage';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;

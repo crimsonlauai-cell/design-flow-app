@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { loadConfig } from './config.js';
 import { createPool, createMysqlStateStore } from './stateStore.js';
 import { createNextcloud } from './nextcloud.js';
+import { createLlm } from './llm.js';
 import { createApp } from './app.js';
 
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
@@ -11,6 +12,7 @@ const config = loadConfig();
 const app = createApp({
   stateStore: createMysqlStateStore(createPool(config.db)),
   dms: createNextcloud(config.nextcloud),
+  llm: config.llm ? createLlm(config.llm) : null,
   version,
 });
 

@@ -19,12 +19,13 @@ import {
   createReplyRecord,
 } from '../models/schema';
 import { useStore } from '../store/useStore';
-import { uploadDocument, downloadDocument } from '../lib/upload';
-import { can, ACTIONS, ownsRecord } from '../lib/permissions';
+import { uploadDocument, openDocument, canPreview } from '../lib/upload';
+import { can, ACTIONS, canChangeRecord, isDesignRole } from '../lib/permissions';
 import { Badge, Button, CompanyHint, EmptyState, GlassCard, Input, Select, TextArea } from './ui';
 import RecordActions from './RecordActions';
 import ChannelPicker, { CHANNELS, CHANNEL_OTHERS, resolveChannel } from './ChannelPicker';
 import { companyNameFor } from '../lib/companyLookup';
+import { ShareLinkButton } from './FileActions';
 
 // Sentinel for the free-text "Others" source option (Stage 2 External Review).
 const OTHERS = 'Others';
@@ -135,12 +136,14 @@ function AttachmentChips({ attachments, editable, onRemove }) {
           className="inline-flex items-center gap-1.5 rounded-full bg-white/80 px-2.5 py-1 text-[11px] font-medium text-slate-600"
         >
           <button
-            onClick={() => downloadDocument(a.fileUrl, a.fileName)}
+            onClick={() => openDocument(a.fileUrl, a.fileName)}
+            title={canPreview(a.fileName) ? 'Open in a new tab' : 'Download'}
             className="inline-flex items-center gap-1.5 transition hover:text-brand"
           >
             <Download className="h-3 w-3" />
             <span className="max-w-[16rem] truncate">{a.fileName}</span>
           </button>
+          <ShareLinkButton fileUrl={a.fileUrl} small />
           {editable && (
             <button
               onClick={() => onRemove(a)}
@@ -260,7 +263,14 @@ function CommentForm({ project, pkg, submission, stage, sources, versionOptions,
   const appendRecord = useStore((s) => s.appendRecord);
   const pushNotification = useStore((s) => s.pushNotification);
 
-  const [source, setSource] = useState(sources[0] || '');
+  // Stage 1: the department is optional (SCL, 2026-12-21) — blank means the
+  // comment is simply "Internal". Stage 2: anyone outside the Design Team is
+  // commenting as themselves, not recording a consultant's comment, so the
+  // source is fixed and no channel is asked for.
+  const optionalDept = stage === STAGES.DESIGN;
+  const internalOnly = stage === STAGES.SUBMISSION && !isDesignRole(role);
+  const showChannel = withChannel && !internalOnly;
+  const [source, setSource] = useState(optionalDept ? '' : sources[0] || '');
   const [otherSource, setOtherSource] = useState('');
   const [channel, setChannel] = useState(CHANNELS[0]);
   const [otherChannel, setOtherChannel] = useState('');
@@ -272,8 +282,12 @@ function CommentForm({ project, pkg, submission, stage, sources, versionOptions,
 
   // "Others" lets the user name a source (or channel) we don't have a fixed option for.
   const isOther = source === OTHERS;
-  const effectiveSource = isOther ? otherSource.trim() : source;
-  const channelReady = !withChannel || channel !== CHANNEL_OTHERS || otherChannel.trim().length > 0;
+  const effectiveSource = internalOnly
+    ? `Internal — ${currentUser} (${role})`
+    : isOther
+      ? otherSource.trim()
+      : source || (optionalDept ? 'Internal' : '');
+  const channelReady = !showChannel || channel !== CHANNEL_OTHERS || otherChannel.trim().length > 0;
   const canSubmit = content.trim() && effectiveSource && channelReady && !busy;
 
   const save = async () => {
@@ -305,7 +319,7 @@ function CommentForm({ project, pkg, submission, stage, sources, versionOptions,
           stage,
           source: effectiveSource,
           authority: stage === STAGES.AUTHORITY ? effectiveSource : null,
-          channel: withChannel ? resolveChannel(channel, otherChannel) : '',
+          channel: showChannel ? resolveChannel(channel, otherChannel) : '',
           content: content.trim(),
           linkedVersion: linkedVersion || null,
           attachments,
@@ -333,15 +347,24 @@ function CommentForm({ project, pkg, submission, stage, sources, versionOptions,
 
   return (
     <div className="rounded-xl border border-white/70 bg-white/60 p-4">
-      <div className={`grid grid-cols-1 gap-3 ${withChannel ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
+      <div className={`grid grid-cols-1 gap-3 ${showChannel ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
         <div>
-          <Select
-            label={stage === STAGES.AUTHORITY ? 'Authority' : 'Source'}
-            options={sources}
-            value={source}
-            onChange={(e) => setSource(e.target.value)}
-          />
-          <CompanyHint name={companyNameFor(project, source)} className="mt-1" />
+          {internalOnly ? (
+            <div>
+              <p className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-500">Source</p>
+              <p className="rounded-lg border border-slate-200 bg-white/60 px-3 py-2 text-sm text-slate-700">
+                {effectiveSource}
+              </p>
+            </div>
+          ) : (
+            <Select
+              label={stage === STAGES.AUTHORITY ? 'Authority' : optionalDept ? 'Department (optional)' : 'Source'}
+              options={optionalDept ? [{ value: '', label: '— none —' }, ...sources] : sources}
+              value={source}
+              onChange={(e) => setSource(e.target.value)}
+            />
+          )}
+          {!internalOnly && <CompanyHint name={companyNameFor(project, source)} className="mt-1" />}
           {isOther && (
             <Input
               className="mt-2"
@@ -351,7 +374,7 @@ function CommentForm({ project, pkg, submission, stage, sources, versionOptions,
             />
           )}
         </div>
-        {withChannel && (
+        {showChannel && (
           <ChannelPicker
             channel={channel}
             otherChannel={otherChannel}
@@ -411,7 +434,8 @@ export default function CommentThread({
   const role = useStore((s) => s.role);
   const currentUser = useStore((s) => s.currentUser);
   const updateRecord = useStore((s) => s.updateRecord);
-  const flagRecord = useStore((s) => s.flagRecord);
+  const deleteRecord = useStore((s) => s.deleteRecord);
+  const deleteFile = useStore((s) => s.deleteFile);
   const pushNotification = useStore((s) => s.pushNotification);
   const confirm = useStore((s) => s.confirm);
   const [showForm, setShowForm] = useState(false);
@@ -426,7 +450,7 @@ export default function CommentThread({
     await updateRecord(project.id, pkg.id, submission.id, editing.id, { content: editing.content.trim() });
     setEditing(null);
   };
-  const remove = (id) => flagRecord(project.id, pkg.id, submission.id, id);
+  const remove = (id) => deleteRecord(project.id, pkg.id, submission.id, id);
 
   // Add/remove individual attachments on an existing comment or reply. Uploads
   // land in the same Drive folder as the record's own attachments.
@@ -458,10 +482,11 @@ export default function CommentThread({
   const removeAttachment = async (record, att) => {
     const ok = await confirm({
       title: 'Remove attachment',
-      message: `Remove the attachment “${att.fileName}”? This cannot be undone.`,
+      message: `Remove the attachment “${att.fileName}”? The file is deleted from Nextcloud for good — this cannot be undone.`,
       confirmLabel: 'Remove',
     });
     if (!ok) return;
+    await deleteFile(att.fileUrl);
     await updateRecord(project.id, pkg.id, submission.id, record.id, {
       attachments: (record.attachments || []).filter((a) => a.fileUrl !== att.fileUrl),
     });
@@ -555,7 +580,7 @@ export default function CommentThread({
                   <span className="ml-auto text-[11px] text-slate-500">
                     {new Date(c.timestamp).toLocaleString('en-GB')}
                   </span>
-                  {ownsRecord(role, currentUser, c) && (
+                  {canChangeRecord(role, currentUser, c) && (
                     <RecordActions
                       onEdit={() => setEditing({ id: c.id, content: c.content })}
                       onDelete={() => remove(c.id)}
@@ -587,10 +612,10 @@ export default function CommentThread({
                 </p>
                 <AttachmentChips
                   attachments={c.attachments}
-                  editable={ownsRecord(role, currentUser, c)}
+                  editable={canChangeRecord(role, currentUser, c)}
                   onRemove={(a) => removeAttachment(c, a)}
                 />
-                {ownsRecord(role, currentUser, c) && (
+                {canChangeRecord(role, currentUser, c) && (
                   <AttachButton onPick={(picked) => addAttachment(c, picked)} busy={attachBusy === c.id} label="Add attachment" />
                 )}
 
@@ -605,7 +630,7 @@ export default function CommentThread({
                           {new Date(r.timestamp).toLocaleString('en-GB')}
                           {r.editedAt && ' · (edited)'}
                         </span>
-                        {ownsRecord(role, currentUser, r) && (
+                        {canChangeRecord(role, currentUser, r) && (
                           <RecordActions
                             onEdit={() => setEditing({ id: r.id, content: r.content })}
                             onDelete={() => remove(r.id)}
@@ -633,10 +658,10 @@ export default function CommentThread({
                       )}
                       <AttachmentChips
                         attachments={r.attachments}
-                        editable={ownsRecord(role, currentUser, r)}
+                        editable={canChangeRecord(role, currentUser, r)}
                         onRemove={(a) => removeAttachment(r, a)}
                       />
-                      {ownsRecord(role, currentUser, r) && (
+                      {canChangeRecord(role, currentUser, r) && (
                         <AttachButton onPick={(picked) => addAttachment(r, picked)} busy={attachBusy === r.id} label="Add attachment" />
                       )}
                     </div>

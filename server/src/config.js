@@ -26,6 +26,10 @@ export function loadConfig(env = process.env) {
     // Names only — never echo a value from .env.
     throw new Error(`server/.env is missing: ${missing.join(', ')}. See server/.env.example.`);
   }
+  if (String(env.VLLM_BASE_URL ?? '').trim()) {
+    const llmMissing = ['VLLM_MODEL', 'VLLM_API_KEY'].filter((k) => !String(env[k] ?? '').trim());
+    if (llmMissing.length) throw new Error(`server/.env sets VLLM_BASE_URL but is missing: ${llmMissing.join(', ')}.`);
+  }
   return {
     port: Number(env.PORT),
     db: {
@@ -35,6 +39,10 @@ export function loadConfig(env = process.env) {
       password: env.DB_PASSWORD,
       database: env.DB_NAME,
     },
+    // Optional: IT's language model. Unset means the API runs without it.
+    llm: String(env.VLLM_BASE_URL ?? '').trim()
+      ? { baseUrl: env.VLLM_BASE_URL.trim(), model: String(env.VLLM_MODEL ?? '').trim(), apiKey: String(env.VLLM_API_KEY ?? '').trim() }
+      : null,
     nextcloud: {
       url: env.NEXTCLOUD_URL.replace(/\/+$/, ''),
       user: env.NEXTCLOUD_USER,

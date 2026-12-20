@@ -1,3 +1,4 @@
+import { canSeeCalendar } from '../lib/permissions';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, CalendarDays, Lock, AlertTriangle } from 'lucide-react';
@@ -15,7 +16,6 @@ import {
 } from 'date-fns';
 import { mockProjects } from '../data/mockProjects';
 import { useStore } from '../store/useStore';
-import { ROLES } from '../models/schema';
 import { calendarEvents, KIND_LIST } from '../lib/calendarEvents';
 import { toISODate, todayISO } from '../lib/dates';
 import { daysRemaining } from '../lib/sla';
@@ -27,7 +27,8 @@ import { daysRemaining } from '../lib/sla';
 // record streams. To change a date, open the submission.
 // ---------------------------------------------------------------------------
 
-export const canSeeCalendar = (role) => role === ROLES.DESIGN || role === ROLES.ADMIN;
+// Everyone except General (SCL, 2026-12-21). The rule lives with the others.
+export { canSeeCalendar };
 
 const TONE = {
   brand: 'bg-brand-light text-brand border-brand/30',
@@ -112,8 +113,8 @@ export default function DesignCalendar() {
     return (
       <div className="glass-panel mx-auto mt-10 max-w-md p-8 text-center">
         <Lock className="mx-auto h-8 w-8 text-slate-400" />
-        <h1 className="mt-3 font-bold text-slate-800">Design Team only</h1>
-        <p className="mt-1 text-sm text-slate-500">此日曆只供設計部使用。</p>
+        <h1 className="mt-3 font-bold text-slate-800">Not available to General users</h1>
+        <p className="mt-1 text-sm text-slate-500">General 角色不能查看此日曆。</p>
       </div>
     );
   }

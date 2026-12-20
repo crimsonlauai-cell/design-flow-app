@@ -102,6 +102,21 @@ export class LocalProvider extends StorageProvider {
     return out;
   }
 
+  async deleteDocument(ref) {
+    if (!String(ref || '').startsWith('local://')) return;
+    const db = await openDB();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE, 'readwrite');
+      tx.objectStore(STORE).delete(ref);
+      tx.oncomplete = () => resolve();
+      tx.onerror = (e) => reject(e.target.error);
+    });
+  }
+
+  async deleteState(key) {
+    localStorage.removeItem(STATE_PREFIX + key);
+  }
+
   async loadState(key) {
     const raw = localStorage.getItem(STATE_PREFIX + key);
     if (!raw) return null;
