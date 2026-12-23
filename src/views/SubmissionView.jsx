@@ -329,6 +329,7 @@ export default function SubmissionView() {
       const due = computeStatutoryDeadline(date, submission);
       await setDeadline(projectId, packageId, submissionId, due, null);
       // Closing Stage 2 IS the outgoing event the register exists to record.
+      // The dialog explains the AI reading and waits for Start (SCL, 2026-12-23).
       setOutgoingOpen(true);
     }
     const next = STAGE_ORDER[STAGE_ORDER.indexOf(stage) + 1];
@@ -431,7 +432,7 @@ export default function SubmissionView() {
                 records={records}
                 title="Internal Review"
                 help="internalReview"
-                subtitle="QS, Tender, Procurement and Site Team comment here; the Design Team replies. Cycles until resolved."
+                subtitle="QS, Tender, Procurement, Site Team and Management comment here; the Design Team replies. Cycles until resolved."
               />
               <VersionedUpload
                 project={project}
@@ -513,7 +514,12 @@ export default function SubmissionView() {
                           Fill Checklist
                         </Button>
                       )}
-                      <Button size="sm" variant="secondary" icon={Send} onClick={() => setOutgoingOpen(true)}>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        icon={Send}
+                        onClick={() => setOutgoingOpen(true)}
+                      >
                         Update Register
                       </Button>
                     </div>

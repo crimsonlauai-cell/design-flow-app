@@ -29,7 +29,7 @@ export const LEGACY_REVIEWER_ROLE = 'Internal Reviewer';
 
 // Optional "department" on an Internal Review comment: the angle the comment
 // comes from, separate from the role (which only says what one may do).
-export const REVIEWER_DEPARTMENTS = ['QS', 'Tender', 'Procurement', 'Site Team', 'Others'];
+export const REVIEWER_DEPARTMENTS = ['QS', 'Tender', 'Procurement', 'Site Team', 'Management', 'Others'];
 
 // ----- Stages ---------------------------------------------------------------
 
@@ -71,7 +71,7 @@ export const STAGE_ORDER = [STAGES.DESIGN, STAGES.SUBMISSION, STAGES.AUTHORITY];
 
 // ----- Statutory authorities (Stage 3) --------------------------------------
 
-export const AUTHORITIES = ['BD', 'GEO', 'ICU', 'SCU', 'CEDD', 'Highway', 'BS'];
+export const AUTHORITIES = ['BD', 'GEO', 'ICU', 'SCU', 'CEDD', 'Highway', 'BS', 'MTR'];
 
 // ----- Submission packages (scopes of works) --------------------------------
 
@@ -107,7 +107,7 @@ export const OTHERS_PACKAGE = 'Others';
 export const TARGET_DATES = [
   {
     key: 'targetDraftDate',
-    label: 'Draft Design Date',
+    label: 'Draft Design Completion Date',
     hint: 'Target for uploading the Stage 1 Draft Design — the design team’s delivery.',
     stage: STAGES.DESIGN,
   },
@@ -251,7 +251,7 @@ export const mailMeta = (m) => ({
   format: m.format || '',
 });
 
-export function createCommentRecord({ author, role, stage, source, channel, content, linkedVersion, attachments, authority }) {
+export function createCommentRecord({ author, role, stage, source, channel, content, linkedVersion, attachments, authority, mail }) {
   return {
     ...envelope(RECORD_TYPES.COMMENT, { author, role }),
     stage,
@@ -262,10 +262,12 @@ export function createCommentRecord({ author, role, stage, source, channel, cont
     linkedVersion: linkedVersion || null, // version this comment targets
     attachments: attachments || [],
     resolved: false,
+    // Entered from an email (SCL, 2026-12-23): its headers, for the duplicate check.
+    ...(mail ? { mail } : {}),
   };
 }
 
-export function createReplyRecord({ author, role, stage, commentId, content, linkedVersion, attachments }) {
+export function createReplyRecord({ author, role, stage, commentId, content, linkedVersion, attachments, mail }) {
   return {
     ...envelope(RECORD_TYPES.REPLY, { author, role }),
     stage,
@@ -273,6 +275,7 @@ export function createReplyRecord({ author, role, stage, commentId, content, lin
     content,
     linkedVersion: linkedVersion || null,
     attachments: attachments || [],
+    ...(mail ? { mail } : {}), // entered from an email: its headers, for the duplicate check
   };
 }
 

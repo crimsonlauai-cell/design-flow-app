@@ -358,18 +358,15 @@ export default function AuthorityOutcome({ project, pkg, submission, state, onCo
    * user decides when the set is complete enough to generate.
    */
   const askApprovalRegister = async (status) => {
+    // Only opens the dialog; the AI reads nothing until Start is pressed there,
+    // where what will happen is spelled out (SCL, 2026-12-23).
     const ok = await confirm({
-      title: 'Generate Approval Register?',
-      message: `Saved. Generate the Approval Register for ${pkg.name} · ${submission.name} (${status}) now? The approved drawings will be read to fill in the drawing numbers and revisions — you can also do this later with "Update Approval Register".`,
-      confirmLabel: 'Generate now',
+      title: 'Update the Approval Register?',
+      message: `Saved. Open the Approval Register for ${pkg.name} · ${submission.name} (${status}) now? Nothing is read until you press Start inside — you can also do this later with "Update Approval Register".\n\n已儲存。現在開啟 Approval Register？按內裡的「開始」前不會讀取任何文件；稍後亦可按「Update Approval Register」。`,
+      confirmLabel: 'Open',
       tone: 'question',
     });
     if (!ok) return;
-    pushNotification({
-      kind: 'system',
-      title: 'Generating Approval Register',
-      body: `${pkg.name} · ${status} — reading the approved drawings.`,
-    });
     setApprovalOpen(true);
   };
 
@@ -493,8 +490,13 @@ export default function AuthorityOutcome({ project, pkg, submission, state, onCo
               This {status.toLowerCase()} belongs in the project's <strong>Approval Register</strong> — drawing numbers
               and revisions are read from the stamped drawings, and the letter is linked.
             </p>
-            {/* Clicked deliberately, so no need to ask first. */}
-            <Button size="sm" variant="secondary" icon={Stamp} onClick={() => setApprovalOpen(true)}>
+            {/* Opens the dialog only; the AI waits for Start inside it (SCL, 2026-12-23). */}
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={Stamp}
+              onClick={() => setApprovalOpen(true)}
+            >
               Update Approval Register
             </Button>
           </div>

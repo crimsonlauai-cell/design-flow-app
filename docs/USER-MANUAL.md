@@ -152,12 +152,24 @@ ISO 9001 審核文件。
 
 | 區塊 | 做咩 |
 |---|---|
-| **Incoming Design Materials** | 登記外界收到嘅資料（客戶、顧問、總包、地盤）。要填來源、途徑（Whatsapp / Email / DMS / 專人送遞 / 其他）、收到日期，可以加備註。**呢度係之後 Design Change 頁「點解要做呢次 submission」嘅來源。** |
+| **Incoming Design Materials** | 登記外界收到嘅資料。來源（Received from）揀 Client、Architect、Consultant、E&M、Main Contractor、Site，其他就揀 Others 自己打。要填來源、途徑（Whatsapp / Email / DMS / 專人送遞 / 其他）、收到日期，可以加備註。**呢度係之後 Design Change 頁「點解要做呢次 submission」嘅來源。** |
 | **Draft Design** | 內部草稿，版本 `D0`、`D1`… Report 同 Drawings **分開上傳**。 |
-| **Internal Review** | QS / Tender / Procurement / Site Team 留言，Design Team 回覆。可以不斷循環。 |
+| **Internal Review** | QS / Tender / Procurement / Site Team / Management 留言，Design Team 回覆。可以不斷循環。「Against version」顯示全寫，例如 `SD1 (Submission Design - Foundation · 2nd Amendment)`。 |
 | **Submission Design** | 準備發畀顧問嗰一版，版本 `SD1`、`SD2`… |
 
 完成 Stage 1 = 填「Date sent out to Consultant」。
+
+#### 留言同回覆嘅 Email 分頁（Internal Review／External Review／Authority Comments）
+
+撳 **Add Comment**（或者喺留言下面回覆），頂部揀 **Email**，拖入**一封** `.msg`／`.eml`：
+
+- **一封郵件 = 一條留言（或一個回覆）**，唔會按編號拆開。
+- AI 讀郵件**同附件**，分層次：先讀 PDF／Word／Excel 嘅文字層；附件係圖片或者掃描本先用 AI 睇圖。簽名圖、logo 自動剔走，唔會送去 AI、唔會存。
+- **Comment 欄係 AI 寫嘅中英文摘要**（名、公司、地名保留英文）；郵件原檔同附件全部附上，用原檔名顯示。
+- **來源自動揀**：Stage 3 Authority 按寄件 domain（例如 `bd.gov.hk` → BD）或者信頭；Stage 2 Source 按寄件公司；Stage 1 部門按同事簽名（例如 Site Team）。揀唔到就留空標黃，Stage 2／3 要你揀咗先 Save 得。Stage 2 Channel 自動填 Email。
+- **Against version 留空**，你自己揀。
+- 同一個 submission 已經記錄過同一封郵件，會標紅、Save 撳唔到，要剔「仍然儲存」。
+- 轉返 Manual 分頁，郵件同佢嘅附件會一齊拎走。
 
 #### Incoming Design Materials 嘅 Email 分頁
 
@@ -240,6 +252,7 @@ ISO 9001 嘅發出登記表，一個矩陣：**每個 Issue 一個直行，每�
 - **Issue 編號可以撳** —— 直接開返嗰次發出嘅成套檔案
 - **每張圖都有自己嘅單頁 PDF**：Save 入 Register 時，系統按 AI 讀到嘅頁數將成套 Drawings 拆成每張一個檔（例如 `P4013_FD-01_Rev E_(F3).pdf`），放喺成套檔旁邊嘅 `Register F3/`。每格 Revision 旁邊有 👁 開、🔗 Copy link、⬇ 下載。Report 唔拆。
 - 刪除 Issue／清 sheet 再 Save，嗰批單張圖連分享連結一齊刪走
+- **一個 submission 可以發出多次。** 如果呢個 submission 已經有 issue 喺 Register，`Update Register` 讀完之後會要你**揀**：新增一個 issue（例如 F3），定係覆蓋其中一個（例如 F2）。未揀 Save 撳唔到。覆蓋會換走嗰欄嘅日期、版本同單張圖（舊分享連結失效），其他 issue 唔受影響。Drawings 同 Report 分開揀。
 
 ### Report 參考編號同標題自動讀取
 
@@ -297,7 +310,7 @@ ISO 9001 嘅發出登記表，一個矩陣：**每個 Issue 一個直行，每�
 
 凡有文件嘅地方，👁 旁邊都有 🔗（只限 Design Team 同 Admin）。撳一下就複製 Nextcloud 公開連結：**只讀、冇密碼、冇到期日**，對方唔使登入就可以喺瀏覽器睇 PDF 或下載。同一個檔案永遠係同一條連結；檔案刪除後連結即失效。第一個建立連結嘅人同日期，會寫喺 Nextcloud 嗰個檔案嘅留言（只有登入 Design Team 帳號先睇到，對方睇唔到）。
 
-**同一條 submission 只會佔一個直行。** 如果重新生成，系統會先問你要唔要覆蓋，唔會靜靜雞加多個直行。
+**每個 submission 只有一個批准／不批准記錄，只會佔一個直行**（同 Outgoing Register 可以發出多次唔同）。重新生成只會覆蓋，系統會先問你，唔會加多個直行。
 
 ---
 

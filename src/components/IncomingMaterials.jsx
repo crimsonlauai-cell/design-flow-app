@@ -36,11 +36,15 @@ import FileActions from './FileActions';
 // until Save.
 // ---------------------------------------------------------------------------
 
-const PROVIDERS = ['Client', 'Consultant', 'Main Contractor', 'Site Team'];
+// SCL, 2026-12-23. "Others" opens a free-text box for anyone not listed.
+const PROVIDERS = ['Client', 'Architect', 'Consultant', 'E&M', 'Main Contractor', 'Site', 'Others'];
+const PROVIDER_OTHERS = 'Others';
+const isPresetProvider = (v) => PROVIDERS.includes(v) && v !== PROVIDER_OTHERS;
+const resolveProvider = (choice, other) => (choice === PROVIDER_OTHERS ? String(other || '').trim() : choice);
 
 // Records logged through the Email tab name the company itself, not one of
-// the four roles above, and are edited as free text.
-const isFreeProvider = (r) => !!r.mail || !PROVIDERS.includes(r.provider);
+// the roles above, and are edited as free text.
+const isFreeProvider = (r) => !!r.mail;
 
 const TABS = [
   { id: 'files', label: 'Files', icon: Files },
@@ -56,6 +60,7 @@ export default function IncomingMaterials({ project, pkg, submission, stage, rec
 
   const inputRef = useRef(null);
   const [provider, setProvider] = useState(PROVIDERS[0]);
+  const [otherProvider, setOtherProvider] = useState('');
   const [channel, setChannel] = useState(CHANNELS[0]);
   const [otherChannel, setOtherChannel] = useState('');
   const [receivedDate, setReceivedDate] = useState(todayISO());
@@ -83,7 +88,9 @@ export default function IncomingMaterials({ project, pkg, submission, stage, rec
   const items = records.filter((r) => r.type === RECORD_TYPES.INCOMING);
   const allowed = can(role, ACTIONS.UPLOAD, { stage });
 
-  const uploadChannelReady = channel !== CHANNEL_OTHERS || otherChannel.trim().length > 0;
+  const uploadChannelReady =
+    (channel !== CHANNEL_OTHERS || otherChannel.trim().length > 0) &&
+    (provider !== PROVIDER_OTHERS || otherProvider.trim().length > 0);
 
   const save = async () => {
     if (!stagedFiles.length) return;
@@ -114,7 +121,7 @@ export default function IncomingMaterials({ project, pkg, submission, stage, rec
           createIncomingRecord({
             author: currentUser,
             role,
-            provider,
+            provider: resolveProvider(provider, otherProvider),
             channel: resolveChannel(channel, otherChannel),
             fileName,
             fileUrl,
@@ -144,7 +151,10 @@ export default function IncomingMaterials({ project, pkg, submission, stage, rec
   const startEdit = (r) =>
     setEditing({
       id: r.id,
-      provider: r.provider,
+      // A value not on the list (an older "Site Team", or something typed
+      // under Others) opens as Others with the text kept.
+      provider: isFreeProvider(r) || isPresetProvider(r.provider) ? r.provider : PROVIDER_OTHERS,
+      otherProvider: isFreeProvider(r) || isPresetProvider(r.provider) ? '' : r.provider || '',
       freeProvider: isFreeProvider(r),
       channel: isPresetChannel(r.channel) ? r.channel : CHANNEL_OTHERS,
       otherChannel: isPresetChannel(r.channel) ? '' : r.channel || '',
@@ -155,11 +165,12 @@ export default function IncomingMaterials({ project, pkg, submission, stage, rec
   const editChannelReady =
     !editing ||
     ((editing.channel !== CHANNEL_OTHERS || editing.otherChannel.trim().length > 0) &&
-      (!editing.freeProvider || editing.provider.trim().length > 0));
+      (!editing.freeProvider || editing.provider.trim().length > 0) &&
+      (editing.freeProvider || editing.provider !== PROVIDER_OTHERS || editing.otherProvider.trim().length > 0));
 
   const saveEdit = async () => {
     await updateRecord(project.id, pkg.id, submission.id, editing.id, {
-      provider: editing.freeProvider ? editing.provider.trim() : editing.provider,
+      provider: editing.freeProvider ? editing.provider.trim() : resolveProvider(editing.provider, editing.otherProvider),
       channel: resolveChannel(editing.channel, editing.otherChannel),
       receivedDate: editing.receivedDate,
       remark: editing.remark.trim(),
@@ -219,7 +230,16 @@ export default function IncomingMaterials({ project, pkg, submission, stage, rec
                 value={provider}
                 onChange={(e) => setProvider(e.target.value)}
               />
-              <CompanyHint name={companyNameFor(project, provider)} className="mt-1" />
+              {provider === PROVIDER_OTHERS ? (
+                <Input
+                  className="mt-2"
+                  placeholder="Specify who sent it…"
+                  value={otherProvider}
+                  onChange={(e) => setOtherProvider(e.target.value)}
+                />
+              ) : (
+                <CompanyHint name={companyNameFor(project, provider)} className="mt-1" />
+              )}
             </div>
             <ChannelPicker
               channel={channel}
@@ -355,7 +375,16 @@ export default function IncomingMaterials({ project, pkg, submission, stage, rec
                             value={editing.provider}
                             onChange={(e) => setEditing({ ...editing, provider: e.target.value })}
                           />
-                          <CompanyHint name={companyNameFor(project, editing.provider)} className="mt-1" />
+                          {editing.provider === PROVIDER_OTHERS ? (
+                            <Input
+                              className="mt-2"
+                              placeholder="Specify who sent it…"
+                              value={editing.otherProvider}
+                              onChange={(e) => setEditing({ ...editing, otherProvider: e.target.value })}
+                            />
+                          ) : (
+                            <CompanyHint name={companyNameFor(project, editing.provider)} className="mt-1" />
+                          )}
                         </div>
                       )}
                       <ChannelPicker

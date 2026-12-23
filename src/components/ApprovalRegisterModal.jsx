@@ -14,6 +14,8 @@ import {
 import { Badge, Button, Input, Modal } from './ui';
 import HelpTip from './HelpTip';
 import { splitDrawingSet, deleteOrphanedSingles } from '../lib/drawingSplit';
+import { RegisterPeek, RegisterPeekButton, PagePreview, PagePreviewButton, StartReading } from './ReadCheckTools';
+import { WAIT, NOTHING_YET } from '../lib/aiConfirm';
 
 // ---------------------------------------------------------------------------
 // Records one authority decision into the project's Approval Register. Reads the
@@ -58,7 +60,16 @@ export default function ApprovalRegisterModal({ project, pkg, submission, record
   const letterRec = letterMeta ? latestOutcomeDoc(records, letterMeta.docType) : null;
   const dwgRec = latestOutcomeDoc(records, DOC_TYPES.APPROVED_DRAWINGS);
 
-  const [reading, setReading] = useState(!!dwgRec?.fileUrl);
+  // Nothing is read until the user presses Start (SCL, 2026-12-23).
+  const [started, setStarted] = useState(false);
+  const [reading, setReading] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true; // StrictMode mounts twice; the second mount must set it back
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const [readError, setReadError] = useState('');
   const [visionNeeded, setVisionNeeded] = useState(false); // scan found, but no model to read it
   const [usedVision, setUsedVision] = useState(false);
@@ -68,6 +79,8 @@ export default function ApprovalRegisterModal({ project, pkg, submission, record
   const [issueDate, setIssueDate] = useState(letterRec?.keyDate || date || '');
   const [record, setRecord] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [peekOpen, setPeekOpen] = useState(false); // the register as saved, read-only
+  const [previewIdx, setPreviewIdx] = useState(null); // row whose page is being previewed
   const [saveError, setSaveError] = useState('');
   const [splitProgress, setSplitProgress] = useState('');
   const setBytes = useRef(null); // the approved drawing set, as read
@@ -77,45 +90,48 @@ export default function ApprovalRegisterModal({ project, pkg, submission, record
     (async () => {
       const doc = normalizeRecord(await loadProjectDoc(project.id, 'approvals'));
       if (alive) setRecord(doc);
-
-      // A disapproval has no approved drawings — the letter alone is the record.
-      if (!dwgRec?.fileUrl) {
-        if (alive) setReading(false);
-        return;
-      }
-      try {
-        const { base64 } = await getStorage().fetchDocument(dwgRec.fileUrl);
-        // Kept for Save, which cuts one PDF per drawing out of this set.
-        setBytes.current = base64ToBytes(base64);
-        // Text layer first; a scanned sheet falls back to reading the image.
-        const { rows, usedVision, modelMissing } = await extractDrawingsSmart(
-          base64ToBytes(base64),
-          { onProgress: (m) => alive && setReadProgress(m) }
-        );
-        if (!alive) return;
-        setVisionNeeded(modelMissing);
-        setUsedVision(usedVision);
-        setDrawings(
-          rows.map((r) => ({
-            drawingNo: r.drawingNo,
-            drawingTitle: r.drawingTitle,
-            revision: r.revision,
-            page: r.page,
-            flag: r.needsReview,
-            reason: r.reviewReason,
-            source: r.source,
-          }))
-        );
-      } catch (e) {
-        if (alive) setReadError(e.message || 'Could not read the approved drawings PDF.');
-      } finally {
-        if (alive) setReading(false);
-      }
     })();
     return () => {
       alive = false;
     };
-  }, [project.id, dwgRec?.fileUrl]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [project.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** The AI part: read the approved drawing set. Only on Start. */
+  const startReading = async () => {
+    setStarted(true);
+    // A disapproval has no approved drawings — the letter alone is the record.
+    if (!dwgRec?.fileUrl) return;
+    setReading(true);
+    setReadError('');
+    const alive = () => mounted.current;
+    try {
+      const { base64 } = await getStorage().fetchDocument(dwgRec.fileUrl);
+      // Kept for Save, which cuts one PDF per drawing out of this set.
+      setBytes.current = base64ToBytes(base64);
+      // Text layer first; a scanned sheet falls back to reading the image.
+      const { rows, usedVision, modelMissing } = await extractDrawingsSmart(base64ToBytes(base64), {
+        onProgress: (m) => alive() && setReadProgress(m),
+      });
+      if (!alive()) return;
+      setVisionNeeded(modelMissing);
+      setUsedVision(usedVision);
+      setDrawings(
+        rows.map((r) => ({
+          drawingNo: r.drawingNo,
+          drawingTitle: r.drawingTitle,
+          revision: r.revision,
+          page: r.page,
+          flag: r.needsReview,
+          reason: r.reviewReason,
+          source: r.source,
+        }))
+      );
+    } catch (e) {
+      if (alive()) setReadError(e.message || 'Could not read the approved drawings PDF.');
+    } finally {
+      if (alive()) setReading(false);
+    }
+  };
 
   const sheetKey = pkg.type || pkg.id;
   const sheet = record?.sheets?.[sheetKey];
@@ -128,7 +144,9 @@ export default function ApprovalRegisterModal({ project, pkg, submission, record
   const setDwg = (i, patch) => setDrawings((d) => d.map((r, k) => (k === i ? { ...r, ...patch } : r)));
 
   const usableDrawings = drawings.filter((d) => d.drawingNo.trim());
-  const canSave = !!issueDate && !!letterKey && !saving;
+  // With a drawing set to read, Save waits for the reading to finish: saving
+  // before Start would REPLACE the decision with no drawings at all.
+  const canSave = !!issueDate && !!letterKey && !saving && (!dwgRec || (started && !reading));
 
   const save = async () => {
     // A submission version appears ONCE in the Approval Register — unlike a
@@ -280,12 +298,28 @@ export default function ApprovalRegisterModal({ project, pkg, submission, record
         )}
       </p>
 
+      {!started && dwgRec && (
+        <StartReading
+          onStart={startReading}
+          lines={[
+            `The AI will open the approved drawings of ${pkg.name} · ${submission.name} (${status}) and read each sheet's drawing number, title and revision.\n` +
+              `AI 會開啟 ${pkg.name} · ${submission.name}（${status}）的批准圖則，逐張讀取圖號、圖名及版本。`,
+            WAIT,
+            existing
+              ? `⚠ A submission has only one authority decision, and this one is already recorded as ${existing.no}${existing.date ? ` (${existing.date})` : ''}. Saving REPLACES it: its drawing rows are rewritten, and its single-drawing PDFs (and their share links) are deleted and cut again.\n` +
+                `⚠ 每個 submission 只有一個批准／不批准記錄，此 submission 已記錄為 ${existing.no}${existing.date ? `（${existing.date}）` : ''}。儲存會覆蓋該記錄：圖則行會重寫，原有單張圖 PDF（連分享連結）會刪除並重新拆出。`
+              : 'On Save, the approved set is also cut into one PDF per drawing and uploaded to Nextcloud.\n儲存時，批准圖則會拆成每張一個 PDF 並上傳至 Nextcloud。',
+            NOTHING_YET,
+          ]}
+        />
+      )}
+
       {/* ----- Approved drawings ----- */}
       <h4 className="mb-2 flex flex-wrap items-center gap-2 border-t border-white/60 pt-4 text-sm font-bold text-slate-800">
         <PenLine className="h-4 w-4 text-brand" />
         Approved Drawings
         {dwgRec ? <Badge tone="slate">{dwgRec.fileName?.slice(-28)}</Badge> : <Badge tone="amber">None</Badge>}
-        {!reading && !readError && dwgRec && (
+        {started && !reading && !readError && dwgRec && (
           <Badge tone="green">
             <span className="inline-flex items-center gap-1">
               <ScanLine className="h-3 w-3" />
@@ -294,6 +328,14 @@ export default function ApprovalRegisterModal({ project, pkg, submission, record
           </Badge>
         )}
       </h4>
+
+      {/* Check the reading against the register and the drawings themselves (SCL, 2026-12-23). */}
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <RegisterPeekButton onClick={() => setPeekOpen(true)} />
+        <span className="text-[11px] text-slate-500">
+          Click the eye beside a page number to see that drawing. · 按頁碼旁的眼睛可預覽該張圖。
+        </span>
+      </div>
 
       {reading && (
         <p className="flex items-center gap-2 py-6 text-sm text-slate-500">
@@ -327,11 +369,11 @@ export default function ApprovalRegisterModal({ project, pkg, submission, record
           </p>
         </div>
       )}
-      {!reading && flagged > 0 && (
+      {started && !reading && flagged > 0 && (
         <p className="mb-2 text-xs text-amber-700">{flagged} row(s) came back incomplete — highlighted below.</p>
       )}
 
-      {!reading && (
+      {(started || !dwgRec) && !reading && (
         <div className="space-y-1.5">
           {drawings.length > 0 && (
             <div className="flex gap-2 px-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
@@ -344,7 +386,10 @@ export default function ApprovalRegisterModal({ project, pkg, submission, record
           )}
           {drawings.map((d, i) => (
             <Row key={i} flag={d.flag} onRemove={() => setDrawings((x) => x.filter((_, k) => k !== i))}>
-              <span className="w-10 shrink-0 pt-2 text-xs tabular-nums text-slate-500">{d.page ?? '—'}</span>
+              <span className="flex w-10 shrink-0 items-start gap-0.5 pt-2 text-xs tabular-nums text-slate-500">
+                {d.page ?? '—'}
+                <PagePreviewButton page={d.page} onClick={() => setPreviewIdx(i)} />
+              </span>
               <Input
                 className="w-40 shrink-0"
                 value={d.drawingNo}
@@ -375,6 +420,25 @@ export default function ApprovalRegisterModal({ project, pkg, submission, record
         <Stamp className="mt-0.5 h-4 w-4 shrink-0 text-brand" />
         The Approval Register lives on the project page, not in the ISO 9001 audit set.
       </p>
+      {peekOpen && (
+        <RegisterPeek
+          open
+          onClose={() => setPeekOpen(false)}
+          title={`Approval Register — ${pkg.name} (as saved) · 現有記錄`}
+          sheet={sheet}
+          markIssueId={existing?.id || null}
+          readNos={drawings.map((d) => d.drawingNo)}
+        />
+      )}
+      {previewIdx != null && (
+        <PagePreview
+          bytes={setBytes.current}
+          rows={drawings}
+          index={previewIdx}
+          onIndex={setPreviewIdx}
+          onClose={() => setPreviewIdx(null)}
+        />
+      )}
     </Modal>
   );
 }

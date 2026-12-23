@@ -258,31 +258,86 @@ export function removeIssue(sheet, issueId) {
   };
 }
 
-export function applyIssue(sheet, sheetKey, { date, source, file, entries }) {
-  const base = sheet || emptySheet();
-  const issue = makeIssue({ no: nextIssueNo(base, sheetKey), date, source, file });
-  let rows = [...(base.rows || [])];
-
+/** Write one issue's revisions (and single-drawing files) into the rows. */
+function writeDrawingEntries(rows, issueId, entries) {
+  const out = [...rows];
   entries.forEach((e) => {
     const rev = (e.revision || '').trim() || '-';
-    const existing = findRow({ rows }, e.drawingNo);
+    const existing = findRow({ rows: out }, e.drawingNo);
     if (existing) {
-      const i = rows.indexOf(existing);
-      rows[i] = {
+      const i = out.indexOf(existing);
+      out[i] = {
         ...existing,
-        cells: { ...existing.cells, [issue.id]: rev },
-        files: { ...(existing.files || {}), ...(e.file ? { [issue.id]: e.file } : {}) },
+        cells: { ...existing.cells, [issueId]: rev },
+        files: { ...(existing.files || {}), ...(e.file ? { [issueId]: e.file } : {}) },
       };
     } else {
       const row = makeDrawingRow({ drawingNo: e.drawingNo, drawingTitle: e.drawingTitle });
-      row.cells[issue.id] = rev;
-      if (e.file) row.files[issue.id] = e.file;
-      rows.push(row);
+      row.cells[issueId] = rev;
+      if (e.file) row.files[issueId] = e.file;
+      out.push(row);
     }
   });
+  return sortDrawingRows(out);
+}
 
-  rows = sortDrawingRows(rows);
+/** Clear one issue's column, dropping rows it leaves empty. */
+function clearColumn(rows, issueId) {
+  return (rows || [])
+    .map((r) => {
+      const cells = { ...r.cells };
+      delete cells[issueId];
+      const files = { ...(r.files || {}) };
+      delete files[issueId];
+      return { ...r, cells, files };
+    })
+    .filter((r) => Object.keys(r.cells).length > 0);
+}
+
+export function applyIssue(sheet, sheetKey, { date, source, file, entries }) {
+  const base = sheet || emptySheet();
+  const issue = makeIssue({ no: nextIssueNo(base, sheetKey), date, source, file });
+  const rows = writeDrawingEntries(base.rows || [], issue.id, entries);
   return { ...base, issues: [...(base.issues || []), issue], rows };
+}
+
+/**
+ * The issues on a sheet that came from one submission. A submission can go
+ * out more than once, so this may be several (SCL, 2026-12-23).
+ */
+export function issuesForSubmission(sheet, packageId, submissionId) {
+  return (sheet?.issues || []).filter(
+    (i) => i.source?.submissionId === submissionId && i.source?.packageId === packageId
+  );
+}
+
+/**
+ * Restate an existing issue instead of adding one: same column, same issue
+ * number, with the new date, file and revisions. Its old single-drawing files
+ * are no longer referenced and go when the register is saved.
+ */
+export function replaceIssue(sheet, issueId, { date, source, file, entries }) {
+  const base = sheet || emptySheet();
+  const old = (base.issues || []).find((i) => i.id === issueId);
+  if (!old) throw new Error('The issue to overwrite is no longer in the register');
+  const issue = { ...old, ...makeIssue({ no: old.no, date, source, file }), id: old.id };
+  const rows = writeDrawingEntries(clearColumn(base.rows, issueId), issueId, entries);
+  return { ...base, issues: base.issues.map((i) => (i.id === issueId ? issue : i)), rows };
+}
+
+/** As replaceIssue, for the Report sheet (one row per report). */
+export function replaceReportIssue(sheet, issueId, { date, source, file, entries }) {
+  const base = sheet || emptySheet();
+  const old = (base.issues || []).find((i) => i.id === issueId);
+  if (!old) throw new Error('The report issue to overwrite is no longer in the register');
+  const issue = { ...old, ...makeIssue({ no: old.no, date, source, file }), id: old.id };
+  const rows = clearColumn(base.rows, issueId);
+  entries.forEach((e) => {
+    const row = makeReportRow({ refNo: e.refNo, title: e.title });
+    row.cells[issueId] = (e.revision || '').trim() || '-';
+    rows.push(row);
+  });
+  return { ...base, issues: base.issues.map((i) => (i.id === issueId ? issue : i)), rows };
 }
 
 /**

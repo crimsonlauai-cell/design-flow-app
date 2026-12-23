@@ -139,6 +139,13 @@ export const HELP = {
       'Comments received from the statutory authorities, entered by the Design Team, with your replies.',
       '由設計部輸入的政府部門意見，以及我方的回覆。',
     ],
+    points: [
+      [
+        'Received by email? Use the Email tab',
+        'In Add Comment (or a reply), switch to Email and drop ONE .msg / .eml. The AI reads the mail and its attachments — text first, pictures and scans by sight — then fills in who it is from and an English + Chinese summary, and attaches the mail and its files (signature pictures and logos left out). Check, then Save.',
+        '於 Add Comment（或回覆）切換至 Email，拖入一封 .msg／.eml。AI 會讀取郵件及附件（先讀文字，圖片及掃描本以圖像讀取），填入來源及中英文摘要，並附上郵件及附件（簽名圖片及標誌已剔除）。核對後按 Save。',
+      ],
+    ],
     body: [
       [
         'Choose **which authority** the comment came from. A submission reviewed by several bodies keeps them apart here, so each one’s position can be read on its own.',
@@ -335,8 +342,8 @@ export const HELP = {
       ],
       [
         'The two target dates',
-        'Draft Design Date — when the design team delivers the draft. Target Approval Date — when the authority is expected to approve; **only an Approval meets it**. Everything in between is recorded as it happens, with no target. The approval date cannot come before the draft date.',
-        'Draft Design Date 為設計部交付草稿的日期；Target Approval Date 為預計獲得批准的日期，**只有批准方屬達成**。其餘階段日期只作實際紀錄，不設目標。批准日期不得早於草稿日期。',
+        'Draft Design Completion Date — when the design team delivers the draft. Target Approval Date — when the authority is expected to approve; **only an Approval meets it**. Everything in between is recorded as it happens, with no target. The approval date cannot come before the draft date.',
+        'Draft Design Completion Date 為設計部交付草稿的日期；Target Approval Date 為預計獲得批准的日期，**只有批准方屬達成**。其餘階段日期只作實際紀錄，不設目標。批准日期不得早於草稿日期。',
       ],
     ],
   },
@@ -421,8 +428,8 @@ export const HELP = {
     ],
     body: [
       [
-        'Anything from the client, consultant, main contractor or site team belongs here: revised drawings, instructions, emails, meeting minutes.',
-        '客戶、顧問、總承建商或地盤團隊發出的資料均應存放於此：修訂圖則、指示、電郵、會議紀錄等。',
+        'Anything from the client, architect, consultant, E&M, main contractor or site belongs here: revised drawings, instructions, emails, meeting minutes. Anyone else: choose Others and type the name.',
+        '客戶、建築師、顧問、機電（E&M）、總承建商或地盤發出的資料均應存放於此：修訂圖則、指示、電郵、會議紀錄等。其他來源請選 Others 並自行填寫。',
       ],
       [
         'Record the source, the channel (Whatsapp / Email / DMS / by hand / other) and the date received. A remark is optional.',
@@ -445,8 +452,15 @@ export const HELP = {
   internalReview: {
     title: ['Internal Review', '內部審核'],
     what: [
-      'QS, Tender, Procurement and the Site Team comment here; the Design Team replies.',
-      'QS、Tender、Procurement 及 Site Team 在此提出意見，由 Design Team 回覆。',
+      'QS, Tender, Procurement, the Site Team and Management comment here; the Design Team replies.',
+      'QS、Tender、Procurement、Site Team 及 Management 在此提出意見，由 Design Team 回覆。',
+    ],
+    points: [
+      [
+        'Received by email? Use the Email tab',
+        'In Add Comment (or a reply), switch to Email and drop ONE .msg / .eml. The AI reads the mail and its attachments — text first, pictures and scans by sight — then fills in who it is from and an English + Chinese summary, and attaches the mail and its files (signature pictures and logos left out). Check, then Save.',
+        '於 Add Comment（或回覆）切換至 Email，拖入一封 .msg／.eml。AI 會讀取郵件及附件（先讀文字，圖片及掃描本以圖像讀取），填入來源及中英文摘要，並附上郵件及附件（簽名圖片及標誌已剔除）。核對後按 Save。',
+      ],
     ],
     body: [
       [
@@ -486,6 +500,13 @@ export const HELP = {
     what: [
       'Comments from the consultant, main contractor, MTR, ICE or client, and our replies.',
       '顧問、總承建商、港鐵、ICE 或客戶的意見，以及我方的回覆。',
+    ],
+    points: [
+      [
+        'Received by email? Use the Email tab',
+        'In Add Comment (or a reply), switch to Email and drop ONE .msg / .eml. The AI reads the mail and its attachments — text first, pictures and scans by sight — then fills in who it is from and an English + Chinese summary, and attaches the mail and its files (signature pictures and logos left out). Check, then Save.',
+        '於 Add Comment（或回覆）切換至 Email，拖入一封 .msg／.eml。AI 會讀取郵件及附件（先讀文字，圖片及掃描本以圖像讀取），填入來源及中英文摘要，並附上郵件及附件（簽名圖片及標誌已剔除）。核對後按 Save。',
+      ],
     ],
     body: [
       [

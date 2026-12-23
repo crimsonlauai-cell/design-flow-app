@@ -4,13 +4,16 @@ import { RECORD_TYPES, DOC_TYPES, STAGES } from '../models/schema';
 import { useStore } from '../store/useStore';
 import { getStorage, base64ToBytes } from '../services/storage';
 import { extractDrawingsSmart } from '../lib/drawingExtract';
-import { splitDrawingSet } from '../lib/drawingSplit';
+import { splitDrawingSet, deleteOrphanedSingles } from '../lib/drawingSplit';
 import { extractReportCover } from '../lib/reportCover';
 import {
   REPORT_SHEET,
   normalizeRegister,
   applyIssue,
   applyReportIssue,
+  issuesForSubmission,
+  replaceIssue,
+  replaceReportIssue,
   nextIssueNo,
   prefixFor,
   abbrevFor,
@@ -19,6 +22,8 @@ import {
 } from '../models/outgoingRegister';
 import { Badge, Button, Input, Modal } from './ui';
 import HelpTip from './HelpTip';
+import { RegisterPeek, RegisterPeekButton, PagePreview, PagePreviewButton, StartReading } from './ReadCheckTools';
+import { WAIT, NOTHING_YET } from '../lib/aiConfirm';
 
 // ---------------------------------------------------------------------------
 // Completing Stage 2 means the package went OUT to the authority, which is
@@ -72,7 +77,16 @@ export default function OutgoingIssueModal({ project, pkg, submission, records, 
   const dwgRec = latestIssued(records, DOC_TYPES.DRAWINGS);
   const rptRec = latestIssued(records, DOC_TYPES.REPORT);
 
-  const [reading, setReading] = useState(true);
+  // Nothing is read until the user presses Start (SCL, 2026-12-23).
+  const [started, setStarted] = useState(false);
+  const [reading, setReading] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true; // StrictMode mounts twice; the second mount must set it back
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const [readError, setReadError] = useState('');
   const [visionNeeded, setVisionNeeded] = useState(false); // scan found, but no model to read it
   const [usedVision, setUsedVision] = useState(false);
@@ -81,6 +95,8 @@ export default function OutgoingIssueModal({ project, pkg, submission, records, 
   const [drawings, setDrawings] = useState([]);
   const [register, setRegister] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [peek, setPeek] = useState(null); // 'drawings' | 'report' — that sheet as saved, read-only
+  const [previewIdx, setPreviewIdx] = useState(null); // row whose page is being previewed
   const [saveError, setSaveError] = useState('');
   const [splitProgress, setSplitProgress] = useState('');
   const setBytes = useRef(null); // the issued drawing set, as read
@@ -91,6 +107,11 @@ export default function OutgoingIssueModal({ project, pkg, submission, records, 
   // submission must never invent a report row, and vice versa.
   const [includeDrawings, setIncludeDrawings] = useState(!!dwgRec);
   const [includeReport, setIncludeReport] = useState(!!rptRec);
+  // Where each sheet's result goes: 'new' issue, or the id of an issue of this
+  // submission to overwrite. '' = not chosen yet (SCL, 2026-12-23: a
+  // submission can go out several times, so the user decides each time).
+  const [dwgTarget, setDwgTarget] = useState('');
+  const [rptTarget, setRptTarget] = useState('');
   const [dwgDate, setDwgDate] = useState(dwgRec?.keyDate || '');
   const [rptDate, setRptDate] = useState(rptRec?.keyDate || '');
 
@@ -120,6 +141,19 @@ export default function OutgoingIssueModal({ project, pkg, submission, records, 
         );
       }
 
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [project.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** The AI part: the report cover, then the drawing set. Only on Start. */
+  const startReading = async () => {
+    setStarted(true);
+    setReading(true);
+    setReadError('');
+    const alive = () => mounted.current;
+    try {
       // The convention above is only a fallback. What the register should carry
       // is what the report itself says on its cover, so read page 1 and prefer
       // that. Failure here is not worth surfacing — the seeded values stand.
@@ -136,7 +170,7 @@ export default function OutgoingIssueModal({ project, pkg, submission, records, 
             ),
           ]);
           const { cover, source } = await extractReportCover(base64ToBytes(base64));
-          if (alive && cover && (cover.refNo || cover.title)) {
+          if (alive() && cover && (cover.refNo || cover.title)) {
             setCoverSource(source);
             setReportRows((rows) =>
               rows.map((r, i) =>
@@ -161,7 +195,7 @@ export default function OutgoingIssueModal({ project, pkg, submission, records, 
 
       // No drawings is perfectly normal for a report-only issue.
       if (!dwgRec?.fileUrl) {
-        if (alive) setReading(false);
+        if (alive()) setReading(false);
         return;
       }
       try {
@@ -171,9 +205,9 @@ export default function OutgoingIssueModal({ project, pkg, submission, records, 
         // Text layer first; a scanned sheet falls back to reading the image.
         const { rows, usedVision, modelMissing } = await extractDrawingsSmart(
           base64ToBytes(base64),
-          { onProgress: (m) => alive && setReadProgress(m) }
+          { onProgress: (m) => alive() && setReadProgress(m) }
         );
-        if (!alive) return;
+        if (!alive()) return;
         setVisionNeeded(modelMissing);
         setUsedVision(usedVision);
         setDrawings(
@@ -188,15 +222,12 @@ export default function OutgoingIssueModal({ project, pkg, submission, records, 
           }))
         );
       } catch (e) {
-        if (alive) setReadError(e.message || 'Could not read the drawings PDF.');
-      } finally {
-        if (alive) setReading(false);
+        if (alive()) setReadError(e.message || 'Could not read the drawings PDF.');
       }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [project.id, dwgRec?.fileUrl, rptRec?.fileUrl]); // eslint-disable-line react-hooks/exhaustive-deps
+    } finally {
+      if (alive()) setReading(false);
+    }
+  };
 
   const sheetKey = pkg.type || pkg.id;
   const dwgSheet = register?.sheets?.[sheetKey] || register?.sheets?.Others;
@@ -213,7 +244,20 @@ export default function OutgoingIssueModal({ project, pkg, submission, records, 
   const usableReports = includeReport ? reportRows.filter((r) => r.refNo.trim() || r.title.trim()) : [];
   const willWriteDrawings = usableDrawings.length > 0 && !!dwgDate;
   const willWriteReport = usableReports.length > 0 && !!rptDate;
-  const canSave = (willWriteDrawings || willWriteReport) && !saving;
+
+  // This submission's earlier issues on each sheet. None → it is simply a new issue.
+  const dwgExisting = issuesForSubmission(dwgSheet, pkg.id, submission.id);
+  const rptExisting = issuesForSubmission(rptSheet, pkg.id, submission.id);
+  const dwgChoice = dwgExisting.length ? dwgTarget : 'new';
+  const rptChoice = rptExisting.length ? rptTarget : 'new';
+  const nextDwgNo = dwgSheet ? nextIssueNo(dwgSheet, sheetKey) : `${prefixFor(sheetKey)}1`;
+  const nextRptNo = rptSheet ? nextIssueNo(rptSheet, REPORT_SHEET) : 'R1';
+  const dwgTargetNo = dwgChoice === 'new' ? nextDwgNo : dwgExisting.find((i) => i.id === dwgChoice)?.no || '';
+  const rptTargetNo = rptChoice === 'new' ? nextRptNo : rptExisting.find((i) => i.id === rptChoice)?.no || '';
+  const choicesMade = (!willWriteDrawings || dwgChoice) && (!willWriteReport || rptChoice);
+  // Save only after the reading: the report row before Start is just the
+  // naming convention, and the drawings are not there yet.
+  const canSave = (willWriteDrawings || willWriteReport) && choicesMade && !saving && started && !reading;
 
   const save = async () => {
     setSaving(true);
@@ -226,7 +270,13 @@ export default function OutgoingIssueModal({ project, pkg, submission, records, 
       // about to create.
       let singles = new Map();
       if (willWriteDrawings && setBytes.current) {
-        const issueNo = nextIssueNo(next.sheets[sheetKey] || dwgSheet || { issues: [] }, sheetKey);
+        const issueNo = dwgTargetNo;
+        // Overwriting: the old single drawings carry the same names, so they
+        // go first. The user chose to replace that issue.
+        if (dwgChoice !== 'new') {
+          const old = (dwgSheet?.rows || []).map((r) => r.files?.[dwgChoice]?.fileUrl).filter(Boolean);
+          await Promise.all(old.map((u) => getStorage().deleteDocument(u).catch(() => {})));
+        }
         const split = await splitDrawingSet({
           bytes: setBytes.current,
           setFileUrl: dwgRec.fileUrl,
@@ -241,7 +291,8 @@ export default function OutgoingIssueModal({ project, pkg, submission, records, 
       const src = (rec) => ({ packageId: pkg.id, submissionId: submission.id, version: rec?.version || '' });
 
       if (willWriteDrawings) {
-        next.sheets[sheetKey] = applyIssue(next.sheets[sheetKey] || dwgSheet, sheetKey, {
+        const write = dwgChoice === 'new' ? (sh, p) => applyIssue(sh, sheetKey, p) : (sh, p) => replaceIssue(sh, dwgChoice, p);
+        next.sheets[sheetKey] = write(next.sheets[sheetKey] || dwgSheet, {
           date: dwgDate,
           source: src(dwgRec),
           // Lets the register's Issue No. link straight back to the drawings.
@@ -255,7 +306,8 @@ export default function OutgoingIssueModal({ project, pkg, submission, records, 
         });
       }
       if (willWriteReport) {
-        next.sheets[REPORT_SHEET] = applyReportIssue(next.sheets[REPORT_SHEET], {
+        const write = rptChoice === 'new' ? applyReportIssue : (sh, p) => replaceReportIssue(sh, rptChoice, p);
+        next.sheets[REPORT_SHEET] = write(next.sheets[REPORT_SHEET], {
           date: rptDate,
           source: src(rptRec),
           file: { fileUrl: rptRec?.fileUrl, fileName: rptRec?.fileName },
@@ -268,12 +320,15 @@ export default function OutgoingIssueModal({ project, pkg, submission, records, 
       }
 
       await saveAuditDoc(project.id, 'outgoing', next);
+      // Any single drawings the old version of an overwritten issue still had.
+      await deleteOrphanedSingles(register, next);
+      const verb = (choice) => (choice === 'new' ? 'added as' : 'overwrote');
       pushNotification({
         kind: 'system',
         title: 'Outgoing Register updated',
         body: [
-          willWriteDrawings ? `${pkg.name}: ${usableDrawings.length} drawing(s) on ${dwgDate}` : null,
-          willWriteReport ? `Report: ${usableReports.length} row(s) on ${rptDate}` : null,
+          willWriteDrawings ? `${pkg.name}: ${usableDrawings.length} drawing(s) ${verb(dwgChoice)} ${dwgTargetNo}` : null,
+          willWriteReport ? `Report: ${verb(rptChoice)} ${rptTargetNo}` : null,
         ]
           .filter(Boolean)
           .join(' · '),
@@ -321,6 +376,19 @@ export default function OutgoingIssueModal({ project, pkg, submission, records, 
         press <strong>Save to Register</strong>.
       </p>
 
+      {!started && (
+        <StartReading
+          onStart={startReading}
+          lines={[
+            `The AI will open the issued Drawings PDF of ${pkg.name} · ${submission.name} and read each sheet's drawing number, title and revision, and read the report cover for its reference number and title.\n` +
+              `AI 會開啟 ${pkg.name} · ${submission.name} 已發出的 Drawings PDF，逐張讀取圖號、圖名及版本，並讀取報告封面的參考編號及標題。`,
+            WAIT,
+            'On Save, the drawing set is also cut into one PDF per drawing and uploaded to Nextcloud.\n儲存時，整套圖則會拆成每張一個 PDF 並上傳至 Nextcloud。',
+            NOTHING_YET,
+          ]}
+        />
+      )}
+
       {/* ----- Drawings, read from the issued PDF ----- */}
       <label className="mb-2 flex flex-wrap items-center gap-2 text-sm font-bold text-slate-800">
         <input
@@ -339,9 +407,9 @@ export default function OutgoingIssueModal({ project, pkg, submission, records, 
         )}
         <span className="text-xs font-normal text-slate-500">
           → sheet <Badge tone="blue">{pkg.name}</Badge> issue{' '}
-          <Badge tone="slate">{dwgSheet ? nextIssueNo(dwgSheet, sheetKey) : `${prefixFor(sheetKey)}1`}</Badge>
+          <Badge tone={dwgChoice && dwgChoice !== 'new' ? 'amber' : 'slate'}>{dwgTargetNo || '?'}</Badge>
         </span>
-        {!reading && !readError && dwgRec && (
+        {started && !reading && !readError && dwgRec && (
           <Badge tone="green">
             <span className="inline-flex items-center gap-1">
               <ScanLine className="h-3 w-3" />
@@ -351,8 +419,22 @@ export default function OutgoingIssueModal({ project, pkg, submission, records, 
         )}
       </label>
 
+      {/* Check the reading against the register and the drawings themselves (SCL, 2026-12-23). */}
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <RegisterPeekButton onClick={() => setPeek('drawings')} />
+        <span className="text-[11px] text-slate-500">
+          Click the eye beside a page number to see that drawing. · 按頁碼旁的眼睛可預覽該張圖。
+        </span>
+      </div>
       {includeDrawings && dwgRec && (
         <div className="mb-3">
+          <IssueTarget
+            existing={dwgExisting}
+            nextNo={nextDwgNo}
+            value={dwgTarget}
+            onChange={setDwgTarget}
+            what="drawings"
+          />
           <Input
             label="Drawings issue date"
             type="date"
@@ -389,11 +471,11 @@ export default function OutgoingIssueModal({ project, pkg, submission, records, 
           </p>
         </div>
       )}
-      {!reading && flagged > 0 && (
+      {started && !reading && flagged > 0 && (
         <p className="mb-2 text-xs text-amber-700">{flagged} row(s) need checking — highlighted below.</p>
       )}
 
-      {!reading && includeDrawings && (
+      {started && !reading && includeDrawings && (
         <div className="space-y-1.5">
           <div className="flex gap-2 px-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
             <span className="w-10 shrink-0">Page</span>
@@ -404,7 +486,10 @@ export default function OutgoingIssueModal({ project, pkg, submission, records, 
           </div>
           {drawings.map((d, i) => (
             <Row key={i} flag={d.flag} onRemove={() => setDrawings((x) => x.filter((_, k) => k !== i))}>
-              <span className="w-10 shrink-0 pt-2 text-xs tabular-nums text-slate-500">{d.page ?? '—'}</span>
+              <span className="flex w-10 shrink-0 items-start gap-0.5 pt-2 text-xs tabular-nums text-slate-500">
+                {d.page ?? '—'}
+                <PagePreviewButton page={d.page} onClick={() => setPreviewIdx(i)} />
+              </span>
               <Input
                 className="w-40 shrink-0"
                 value={d.drawingNo}
@@ -448,9 +533,15 @@ export default function OutgoingIssueModal({ project, pkg, submission, records, 
         )}
         <span className="text-xs font-normal text-slate-500">
           → Report sheet issue{' '}
-          <Badge tone="slate">{rptSheet ? nextIssueNo(rptSheet, REPORT_SHEET) : 'R1'}</Badge>
+          <Badge tone={rptChoice && rptChoice !== 'new' ? 'amber' : 'slate'}>{rptTargetNo || '?'}</Badge>
         </span>
       </label>
+      {includeReport && (
+        <div className="mb-2">
+          {/* The report sheet as saved. No page preview: a report is one document. */}
+          <RegisterPeekButton onClick={() => setPeek('report')} />
+        </div>
+      )}
 
       {!includeReport ? (
         <p className="text-[11px] text-slate-500">
@@ -460,6 +551,13 @@ export default function OutgoingIssueModal({ project, pkg, submission, records, 
         </p>
       ) : (
         <>
+          <IssueTarget
+            existing={rptExisting}
+            nextNo={nextRptNo}
+            value={rptTarget}
+            onChange={setRptTarget}
+            what="report"
+          />
           <div className="mb-3">
             <Input
               label="Report issue date"
@@ -474,7 +572,9 @@ export default function OutgoingIssueModal({ project, pkg, submission, records, 
               'Reference and title read from the report’s own cover page — check them, then edit if the cover is wrong.'}
             {coverSource === 'vision' &&
               'The cover has no text layer, so it was read from the image — check every field before saving.'}
-            {!coverSource &&
+            {!coverSource && !started &&
+              'These follow the naming convention for now — press Start to read the report’s own cover. · 暫按命名慣例填寫，按「開始」後會讀取報告封面。'}
+            {!coverSource && started && !reading &&
               'The report’s cover could not be read, so these follow the naming convention. Edit them to match the document.'}
           </p>
           <div className="space-y-1.5">
@@ -523,6 +623,82 @@ export default function OutgoingIssueModal({ project, pkg, submission, records, 
           </div>
         </>
       )}
+      {peek && (
+        <RegisterPeek
+          open
+          onClose={() => setPeek(null)}
+          title={`Outgoing Register — ${peek === 'report' ? 'Report' : pkg.name} (as saved) · 現有記錄`}
+          sheet={peek === 'report' ? rptSheet : dwgSheet}
+          markIssueId={
+            peek === 'report'
+              ? rptChoice && rptChoice !== 'new'
+                ? rptChoice
+                : null
+              : dwgChoice && dwgChoice !== 'new'
+                ? dwgChoice
+                : null
+          }
+          readNos={peek === 'report' ? reportRows.map((r) => r.refNo) : drawings.map((d) => d.drawingNo)}
+        />
+      )}
+      {previewIdx != null && (
+        <PagePreview
+          bytes={setBytes.current}
+          rows={drawings}
+          index={previewIdx}
+          onIndex={setPreviewIdx}
+          onClose={() => setPreviewIdx(null)}
+        />
+      )}
     </Modal>
+  );
+}
+
+/**
+ * "New issue, or overwrite one of this submission's earlier issues?" Asked
+ * only when the submission already has an issue on this sheet, with nothing
+ * pre-selected, so the user makes the call every time (SCL, 2026-12-23).
+ */
+function IssueTarget({ existing, nextNo, value, onChange, what }) {
+  if (!existing.length) return null;
+  const option = (id, title, note) => (
+    <label
+      key={id}
+      className={`flex cursor-pointer items-start gap-2 rounded-lg border px-3 py-2 text-xs transition ${
+        value === id ? 'border-brand bg-brand-light/60' : 'border-slate-200 bg-white/70 hover:border-brand/50'
+      }`}
+    >
+      <input type="radio" className="mt-0.5" checked={value === id} onChange={() => onChange(id)} />
+      <span>
+        <span className="font-semibold text-slate-800">{title}</span>
+        <span className="block text-[11px] text-slate-500">{note}</span>
+      </span>
+    </label>
+  );
+  return (
+    <div className={`mb-3 rounded-xl border p-3 ${value ? 'border-slate-200' : 'border-amber-300 bg-amber-50/70'}`}>
+      <p className="mb-2 text-xs font-semibold text-slate-700">
+        This submission already has {existing.length === 1 ? 'an issue' : 'issues'} in the register (
+        {existing.map((i) => i.no).join(', ')}). Record these {what} as…
+        <span className="block font-normal text-slate-600">
+          此 submission 已有 Outgoing Register 記錄（{existing.map((i) => i.no).join('、')}）。今次要：
+        </span>
+      </p>
+      <div className="grid gap-1.5 sm:grid-cols-2">
+        {option(
+          'new',
+          `A new issue ${nextNo} · 新增 ${nextNo}`,
+          `Keeps ${existing.map((i) => i.no).join(', ')} as they are. · 保留原有記錄，另開一欄。`
+        )}
+        {existing.map((i) =>
+          option(
+            i.id,
+            `Overwrite ${i.no}${i.date ? ` (${i.date})` : ''} · 覆蓋 ${i.no}`,
+            `Replaces its date, revisions${what === 'drawings' ? ' and single-drawing PDFs (their share links stop working)' : ''}. · 取代該欄${what === 'drawings' ? '日期、版本及單張圖 PDF（舊分享連結失效）' : '日期及內容'}。`
+          )
+        )}
+      </div>
+      {!value && <p className="mt-2 text-[11px] font-semibold text-amber-700">Choose one to save. · 請先揀選，才可儲存。</p>}
+    </div>
   );
 }

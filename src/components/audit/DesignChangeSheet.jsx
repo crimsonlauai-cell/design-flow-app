@@ -38,6 +38,7 @@ import { Badge, Button, EmptyState } from '../ui';
 import PrintableSheet from './PrintableSheet';
 import HelpTip from '../HelpTip';
 import { ShareLinkButton } from '../FileActions';
+import { confirmMaterialsRead } from '../../lib/aiConfirm';
 
 // ---------------------------------------------------------------------------
 // Design Quality Plan — Design Change page, one per submission. Says WHY the
@@ -219,6 +220,9 @@ export default function DesignChangeSheet({ project, pkg, submission, pageNo, pa
       setReadReport({ empty: true, items: [] });
       return;
     }
+    // Rows that came from these materials before are rewritten by a new read.
+    const autoRows = (sheet?.rows || []).filter((r) => r.incomingId).length;
+    if (!(await confirmMaterialsRead({ count: records.length, autoRows }))) return;
     setReading(true);
     setReadReport(null);
     try {

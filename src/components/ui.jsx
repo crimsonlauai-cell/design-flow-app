@@ -124,31 +124,62 @@ export function Badge({ children, tone = 'slate', className }) {
   );
 }
 
+// ----- Page scroll lock (shared by every dialog) -----------------------------
+//
+// The first version set overflow:hidden on <html> and <body>. In this layout
+// that throws the scroll position away: every dialog — a confirm, a register,
+// a delete — sent the page back to the top, and closing it left the user
+// there (SCL, 2026-12-23). Now the body is pinned with position:fixed at its
+// current offset, so nothing visibly moves, and the exact position is put back
+// on close. A counter lets dialogs stack (a confirm over a register) — only
+// the first lock records the position and only the last unlock restores it.
+
+let lockCount = 0;
+let saved = null;
+
+export function lockPageScroll() {
+  lockCount += 1;
+  if (lockCount > 1) return;
+  const { body, documentElement: html } = document;
+  const y = window.scrollY;
+  const gap = window.innerWidth - html.clientWidth; // scrollbar width, handed back as padding
+  saved = {
+    y,
+    style: {
+      position: body.style.position,
+      top: body.style.top,
+      left: body.style.left,
+      right: body.style.right,
+      width: body.style.width,
+      paddingRight: body.style.paddingRight,
+    },
+  };
+  body.style.position = 'fixed';
+  body.style.top = `-${y}px`;
+  body.style.left = '0';
+  body.style.right = '0';
+  body.style.width = '100%';
+  if (gap > 0) body.style.paddingRight = `${gap}px`;
+}
+
+export function unlockPageScroll() {
+  lockCount = Math.max(0, lockCount - 1);
+  if (lockCount > 0 || !saved) return;
+  const { body } = document;
+  Object.assign(body.style, saved.style);
+  // 'instant' beats any CSS smooth scrolling, so the page does not visibly glide back.
+  window.scrollTo({ top: saved.y, left: 0, behavior: 'instant' });
+  saved = null;
+}
+
 export function Modal({ open, title, onClose, children, footer, width = 'max-w-lg', help }) {
-  // Freeze the page underneath while the dialog is up. Without this the wheel
-  // scrolls whichever of the two happens to be under the pointer, so reaching
-  // the end of a long dialog drags the page behind it as well and the dialog
-  // appears to wander. The scrollbar's width is handed back as padding so the
-  // page does not jump sideways as it disappears.
+  // Freeze the page underneath while the dialog is up, WITHOUT moving it.
+  // Without a freeze the wheel scrolls whichever of the two is under the
+  // pointer, so a long dialog dragged the page behind it. See lockPageScroll.
   useEffect(() => {
     if (!open) return undefined;
-    const { body, documentElement: html } = document;
-    // BOTH elements. Which one actually scrolls depends on the document, and
-    // locking only <body> was measured to leave the page behind still moving.
-    const prev = {
-      bodyOverflow: body.style.overflow,
-      htmlOverflow: html.style.overflow,
-      padding: body.style.paddingRight,
-    };
-    const gap = window.innerWidth - html.clientWidth;
-    body.style.overflow = 'hidden';
-    html.style.overflow = 'hidden';
-    if (gap > 0) body.style.paddingRight = `${gap}px`;
-    return () => {
-      body.style.overflow = prev.bodyOverflow;
-      html.style.overflow = prev.htmlOverflow;
-      body.style.paddingRight = prev.padding;
-    };
+    lockPageScroll();
+    return unlockPageScroll;
   }, [open]);
 
   if (!open) return null;
