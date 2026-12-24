@@ -62,21 +62,64 @@ once `db` and `dms` are both `true` (it also reports the language model, `llm`, 
 Without a database or Nextcloud: `npm test` in `server/` exercises the whole API against a
 fake Nextcloud, and `VITE_STORAGE_MODE=local` runs the site on browser storage alone.
 
-## First time on the server
+## What runs on the server
 
-Each step is run by you, one at a time, typing your own password (guide 3.2, 4.2, 5, 7).
+First deployed 2026-12-25 (`bc31e19`). It is **not** the `public/` layout of IT's guide:
 
-1. **Database** — phpMyAdmin → `design_platform` → Export a backup first → SQL tab → run
-   `sql/20261215_create_state_documents.sql`.
-2. **Nextcloud folder** — nothing to do; the API creates `UAT_Design/` on first upload.
-3. **API** — guide step 7.2: pack without `node_modules`/`.env`/`.git`, upload, `npm install
-   --omit=dev`, upload the server's own `.env` (`DB_PORT=3306`, not the 3307 of a PC; its own
-   `ACCESS_PASSWORD`), start under PM2 as `design-flow-api`.
-   ⚠ 待確認 with IT: the server currently runs an older build under these PM2 names (set up
-   from the archived repo). Ask IT whether to replace it in place or set up fresh before
-   starting anything — never `pm2 start` a second copy (guide 7.4).
-4. **Site** — guide step 4.2: `npm run build`, pack `dist`, upload, swap `public` using
-   method B (dated backup).
+| PM2 name | Runs | Serves |
+|---|---|---|
+| `design-flow-web` | `vite preview`, port 5175, in `~/Design-Flow` | `~/Design-Flow/dist` |
+| `design-flow-api` | `~/Design-Flow/server/src/index.js`, port 8787 | `/designapi` |
+
+- A deploy replaces two folders, `server/` and `dist/`, and restarts `design-flow-api` only.
+  The rest of `~/Design-Flow` (its `vite.config.js`, `node_modules`, `ecosystem.config.cjs`) is
+  an old Git checkout from the archived repo that `design-flow-web` still needs. Never
+  `git pull` there.
+- **Uploads over 50 MB fail**: the openresty proxy answers 413 (measured 2026-12-25: 49 MB
+  passes, 51 MB does not). Our PDFs reach about 130 MB. IT has to raise
+  `client_max_body_size` for `/designapi/`, here and on UAT/PROD.
+- The server clock is UTC, so the dated backups read 8 hours behind Hong Kong.
+
+## Deploying a new version
+
+You run every `ssh`/`scp` line yourself and type the SSH password. PowerShell, from the repo
+root. If the release has a new `sql/` file, export a backup in phpMyAdmin and run it first.
+
+1. **Test and package** (`build/` is gitignored; `.env` files never go in the package):
+   ```powershell
+   npm test --prefix server
+   npm run build
+   New-Item -ItemType Directory -Force build
+   tar -czf build/api.tgz --exclude=node_modules --exclude=".env*" --exclude=test -C server .
+   tar -czf build/web.tgz -C dist .
+   ```
+2. **Upload:**
+   ```powershell
+   scp -P 10222 build\api.tgz build\web.tgz design@apptest.kinwing.com.hk:
+   ```
+3. **Unpack beside the live version and check it.** The live site is not touched. The
+   server's own `.env` is carried over:
+   ```powershell
+   ssh -p 10222 design@apptest.kinwing.com.hk 'cd ~/Design-Flow && rm -rf server_new dist_new && mkdir server_new dist_new && tar -xzf ~/api.tgz -C server_new && tar -xzf ~/web.tgz -C dist_new && cp -p server/.env server_new/.env && cd server_new && npm install --omit=dev && node src/preflight.js'
+   ```
+   Go on only if the last line is `READY`. `preflight.js` checks `.env`, MySQL, Nextcloud and
+   the language model; it opens no port and changes nothing.
+4. **Switch over** (a few seconds offline; the old version is kept with a date):
+   ```powershell
+   ssh -p 10222 design@apptest.kinwing.com.hk 'cd ~/Design-Flow && T=$(date +%Y%m%d_%H%M%S) && mv server server_old_$T && mv server_new server && mv dist dist_old_$T && mv dist_new dist && pm2 restart design-flow-api && sleep 5 && curl -s http://127.0.0.1:8787/designapi/health; echo; pm2 logs design-flow-api --lines 15 --nostream'
+   ```
+5. **Check from outside:** `/designapi/health` shows `db` and `dms` true, the site asks for the
+   password, a project opens, and a PDF opens.
+
+**Going back** to the version before (code only; it does not undo a database change):
+```powershell
+ssh -p 10222 design@apptest.kinwing.com.hk 'cd ~/Design-Flow && T=$(date +%Y%m%d_%H%M%S) && S=$(ls -d server_old_* | tail -1) && D=$(ls -d dist_old_* | tail -1) && mv server server_bad_$T && mv dist dist_bad_$T && mv $S server && mv $D dist && pm2 restart design-flow-api'
+```
+
+**The server's `.env`** (`~/Design-Flow/server/.env`) differs from a PC's: `DB_PORT=3306`, and
+possibly its own `ACCESS_PASSWORD`. When a release needs a new key, add it to the server's copy
+before step 3; preflight names whatever is missing. If you ever upload a whole `.env`, delete
+the local copy afterwards.
 
 ## Branches (guide step 6)
 
