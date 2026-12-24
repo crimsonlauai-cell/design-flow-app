@@ -282,7 +282,7 @@ export default function ApprovalRegisterPanel({ project, packages = [] }) {
                     </td>
                     <td className="border border-slate-400 px-2 py-1 font-semibold">Decision No.</td>
                     {sheet.issues.map((i) => (
-                      <td key={i.id} className="border border-slate-400 px-1 py-1 text-center font-semibold">
+                      <td key={i.id} className="whitespace-nowrap border border-slate-400 px-1 py-1 text-center font-semibold">
                         <span className="inline-flex items-center gap-1">
                           <FileLinkShare
                             label={i.no}

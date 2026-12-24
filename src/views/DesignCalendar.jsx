@@ -20,6 +20,12 @@ import { calendarEvents, KIND_LIST } from '../lib/calendarEvents';
 import { toISODate, todayISO } from '../lib/dates';
 import { daysRemaining } from '../lib/sla';
 
+import { PACKAGE_ABBREV } from '../models/outgoingRegister';
+
+// A day cell fits about 20 characters. The package has to be among them: one
+// project easily has four "1st Submission"s. The full name is in the tooltip.
+const shortSubmission = (name) => String(name || '').replace(/Submission/, 'Sub').replace(/Amendment/, 'Amd');
+
 // ---------------------------------------------------------------------------
 // Design Team calendar — the key dates of every submission (targets, 入則,
 // statutory deadlines, 批則) on one month grid, beside the Management Dashboard.
@@ -67,7 +73,8 @@ function EventChip({ ev, compact }) {
     >
       {compact ? (
         <>
-          <span className="font-semibold">{ev.kind.zh}</span> {ev.project.id} {ev.submission.name}
+          <span className="font-semibold">{ev.kind.zh}</span> {ev.project.id}{' '}
+          {PACKAGE_ABBREV[ev.pkg.name] || ev.pkg.name} {shortSubmission(ev.submission.name)}
         </>
       ) : (
         ev.title

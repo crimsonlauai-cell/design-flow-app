@@ -121,6 +121,7 @@ export default function EmailIntake({ project, pkg, submission, stage, records =
         aiNote = `The AI could not read this mail (${err.message}). · AI 未能讀取此郵件，摘要需自行填寫。`;
       }
     }
+    if (!aiNote && !mail.text) aiNote = 'No body text could be read from this email — write the summary yourself. · 讀取不到郵件正文，請自行填寫摘要。';
     patch(key, {
       status: 'ready',
       receivedFrom: reading.receivedFrom,

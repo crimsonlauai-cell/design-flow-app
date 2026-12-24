@@ -210,6 +210,11 @@ export default function MailToThread({ mode, choices, choiceKind, project, recor
             填入下方，儲存前請核對。
           </p>
         ))}
+      {state.status === 'done' && !mail.text && (
+        <p className="mt-1.5 text-xs text-amber-800">
+          No body text could be read from this email, so only its attachments were used. · 讀取不到郵件正文，摘要只根據附件。
+        </p>
+      )}
 
       {(state.readings || []).some((r) => r.how !== 'text') && (
         <ul className="mt-1.5 space-y-0.5 text-[11px] text-slate-500">

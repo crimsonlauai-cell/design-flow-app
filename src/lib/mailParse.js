@@ -176,25 +176,44 @@ function parseMsg(buffer) {
     cc: recips('cc'),
     sentAt: d.messageDeliveryTime || d.clientSubmitTime || header('Date') || '',
     messageId: header('Message-ID') || d.internetMessageId || '',
-    text: d.body || '',
+    // Mail sent as HTML often carries no plain-text body at all: every real WSP
+    // mail tested on 2026-12-25 came out blank until the HTML was read too.
+    text: d.body?.trim() ? d.body : htmlToText(d.bodyHtml || decodeHtml(d.html, d.internetCodepage)),
     attachments: finishAttachments(attachments).map((a, i) =>
       attachments[i].broken ? { ...a, excludeReason: 'Could not be extracted from the .msg' } : a
     ),
   };
 }
 
+const CODEPAGES = { 65001: 'utf-8', 28591: 'windows-1252', 20127: 'windows-1252', 950: 'big5', 936: 'gbk', 54936: 'gb18030', 932: 'shift_jis' };
+
+/** The HTML body of a .msg is raw bytes; its own charset wins over the codepage. */
+function decodeHtml(bytes, codepage) {
+  if (!bytes?.length) return '';
+  const raw = new Uint8Array(bytes);
+  const head = new TextDecoder('windows-1252').decode(raw.subarray(0, 2048));
+  const charset = (head.match(/charset=["']?([\w-]+)/i) || [])[1] || CODEPAGES[codepage] || 'utf-8';
+  try {
+    return new TextDecoder(charset).decode(raw);
+  } catch {
+    return new TextDecoder('utf-8').decode(raw);
+  }
+}
+
 function htmlToText(html) {
   if (!html) return '';
-  return String(html)
-    .replace(/<(style|script)[\s\S]*?<\/\1>/gi, '')
-    .replace(/<br\s*\/?>|<\/(p|div|tr|li|h\d)>/gi, '\n')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/[ \t]+/g, ' ')
-    .replace(/\n\s*\n\s*\n+/g, '\n\n')
+  const marked = String(html)
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<(head|style|script)\b[\s\S]*?<\/\1>/gi, '')
+    .replace(/\s+/g, ' ') // a line break in the source is not one on screen
+    .replace(/<li\b[^>]*>/gi, '\n- ')
+    .replace(/<br\s*\/?>|<\/(p|div|tr|li|h\d)>/gi, '\n');
+  // Parsed, never attached: this only strips the tags and decodes entities.
+  return (new DOMParser().parseFromString(marked, 'text/html').body.textContent || '')
+    .replace(/[\u200b\ufeff]/g, '')
+    .replace(/[ \t\u00a0]+/g, ' ')
+    .replace(/ ?\n ?/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
 

@@ -132,7 +132,7 @@ function StagedChips({ files, onRemove, disabled }) {
       {files.map((f, i) => (
         <span
           key={`${f.name}-${i}`}
-          className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-brand/50 bg-brand-light/40 px-2.5 py-1 text-[11px] font-medium text-slate-600"
+          className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-dashed border-brand/50 bg-brand-light/40 px-2.5 py-1 text-[11px] font-medium text-slate-600"
         >
           <Paperclip className="h-3 w-3" />
           <span className="max-w-[16rem] truncate">{f.name}</span>
@@ -159,14 +159,14 @@ function AttachmentChips({ attachments, editable, onRemove }) {
       {attachments.map((a) => (
         <span
           key={a.fileUrl}
-          className="inline-flex items-center gap-1.5 rounded-full bg-white/80 px-2.5 py-1 text-[11px] font-medium text-slate-600"
+          className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full bg-white/80 px-2.5 py-1 text-[11px] font-medium text-slate-600"
         >
           <button
             onClick={() => openDocument(a.fileUrl, a.fileName)}
             title={canPreview(a.fileName) ? 'Open in a new tab' : 'Download'}
-            className="inline-flex items-center gap-1.5 transition hover:text-brand"
+            className="inline-flex min-w-0 items-center gap-1.5 transition hover:text-brand"
           >
-            <Download className="h-3 w-3" />
+            <Download className="h-3 w-3 shrink-0" />
             <span className="max-w-[16rem] truncate" title={a.fileName}>
               {a.originalName || a.fileName}
             </span>
@@ -356,11 +356,11 @@ function ReplyForm({ project, pkg, submission, stage, comment, versionOptions, r
         <EntryDate kind="reply" value={date} onChange={setDate} commentDate={entryDate(comment)} disabled={busy} />
       </div>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
           <select
             value={linkedVersion}
             onChange={(e) => setLinkedVersion(e.target.value)}
-            className="rounded-lg border border-slate-300 bg-white/70 px-2 py-1.5 text-xs text-slate-700 outline-none focus:border-brand"
+            className="min-w-0 max-w-full rounded-lg border border-slate-300 bg-white/70 px-2 py-1.5 text-xs text-slate-700 outline-none focus:border-brand"
           >
             <option value="">Link version…</option>
             {versionOptions.map((v) => (

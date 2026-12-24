@@ -318,7 +318,7 @@ function EditSubmissionModal({ open, onClose, pkg, submission, existingNames = [
         ))}
       </div>
       {outOfOrder && (
-        <p className="mt-3 text-xs text-status-red">Target dates must run in workflow order.</p>
+        <p className="mt-3 text-xs text-status-red">The Target Approval Date cannot be earlier than the Draft Design Completion Date. · 目標批准日期不可早於初稿目標日期。</p>
       )}
       {error && <p className="mt-3 text-xs text-status-red">{error}</p>}
     </Modal>
@@ -589,7 +589,7 @@ function AddSubmissionModal({ open, onClose, projectId, pkg, existingNames = [],
 
       {outOfOrder && (
         <p className="mt-3 text-xs text-status-red">
-          Target dates must run in order: Draft → External → Authority.
+          The Target Approval Date cannot be earlier than the Draft Design Completion Date. · 目標批准日期不可早於初稿目標日期。
         </p>
       )}
       {error && <p className="mt-3 text-xs text-status-red">{error}</p>}
@@ -861,7 +861,7 @@ export default function ProjectDetail() {
                             </div>
 
                             {/* Target dates aligned as a set, not run together in prose. */}
-                            <dl className="hidden shrink-0 grid-cols-2 gap-x-5 text-center lg:grid">
+                            <dl className="hidden shrink-0 grid-cols-[5.5rem_8rem] gap-x-3 text-center lg:grid">
                               {[
                                 ['Draft', s.targetDraftDate],
                                 ['Target Approval', s.targetApprovalDate],
@@ -876,7 +876,8 @@ export default function ProjectDetail() {
                             </dl>
 
                             <div className="ml-auto flex shrink-0 items-center gap-3">
-                              <div className="text-right">
+                              {/* One width for every status, or the date columns shift from row to row. */}
+                              <div className="text-right lg:w-36">
                                 <Badge tone={late ? 'red' : st.tone}>{st.label}</Badge>
                                 {st.done && st.date && (
                                   <p className="mt-1 text-[11px] text-slate-500">Concluded {st.date}</p>

@@ -34,6 +34,17 @@ function latestOutcomeDoc(records, docType) {
   );
 }
 
+/**
+ * The letter that carried the decision. Letters keep arriving afterwards — a
+ * consent letter, a department's late comments — so the newest one is not
+ * necessarily it: the one dated on the decision day wins, else the newest.
+ * (P4143A Foundation: the consent of 14 Jul was taken for the approval of 5 May.)
+ */
+function decisionLetter(records, docType, decisionDate) {
+  const sameDay = (records || []).filter((r) => r.docType === docType && r.keyDate && r.keyDate === decisionDate);
+  return latestOutcomeDoc(sameDay, docType) || latestOutcomeDoc(records, docType);
+}
+
 function Row({ children, onRemove, flag }) {
   return (
     <div className={`flex items-start gap-2 rounded-lg px-2 py-1.5 ${flag ? 'bg-amber-50' : 'bg-white/70'}`}>
@@ -57,7 +68,7 @@ export default function ApprovalRegisterModal({ project, pkg, submission, record
 
   const letterKey = OUTCOME_LETTER[status];
   const letterMeta = LETTER_ROWS.find((l) => l.key === letterKey);
-  const letterRec = letterMeta ? latestOutcomeDoc(records, letterMeta.docType) : null;
+  const letterRec = letterMeta ? decisionLetter(records, letterMeta.docType, date) : null;
   const dwgRec = latestOutcomeDoc(records, DOC_TYPES.APPROVED_DRAWINGS);
 
   // Nothing is read until the user presses Start (SCL, 2026-12-23).
@@ -247,7 +258,7 @@ export default function ApprovalRegisterModal({ project, pkg, submission, record
     >
       <p className="mb-4 text-xs leading-relaxed text-slate-500">
         The authority decided <strong>{status}</strong> on this package, so it goes into the project's Approval
-        Record. Review what will be written — nothing is saved until you press{' '}
+        Register. Review what will be written — nothing is saved until you press{' '}
         <strong>Save to Approval Register</strong>.
       </p>
 
@@ -370,7 +381,7 @@ export default function ApprovalRegisterModal({ project, pkg, submission, record
         </div>
       )}
       {started && !reading && flagged > 0 && (
-        <p className="mb-2 text-xs text-amber-700">{flagged} row(s) came back incomplete — highlighted below.</p>
+        <p className="mb-2 text-xs text-amber-700">{flagged} row(s) to check — highlighted below. · {flagged} 行需要核對，已標示。</p>
       )}
 
       {(started || !dwgRec) && !reading && (

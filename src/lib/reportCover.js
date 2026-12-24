@@ -26,6 +26,9 @@ pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 const LABELS = [
   [/^date\b/i, 'date'],
   [/^ref\.?\s*no\b/i, 'refNo'],
+  // The in-house cover (P4143A) writes both of these in full, value on the same line.
+  [/^report\s*ref(?:erence|\.)?\s*no\b/i, 'refNo'],
+  [/^project\s*ref(?:erence|\.)?\s*no\b/i, 'projectRefNo'],
   [/^bd\s*ref\.?\s*no\b/i, 'bdRefNo'],
   [/^prepared\s*by\b/i, 'preparedBy'],
   [/^checked\s*by\b/i, 'checkedBy'],
@@ -98,13 +101,15 @@ function valueFor(line, label, lines, labelX) {
     .join(' ')
     .replace(/^[:\-\s]+/, '')
     .trim();
-  // Only text in this label's own column counts as its value.
-  const rightSameField = after
-    .filter((i) => i.x < labelX + 260)
+  // Only text in this label's own column counts as its value. The label's own
+  // item is included: Word often writes "Report Reference No. P4143A-FD-01" as
+  // a single run, so the value is inside it rather than beside it.
+  const rightSameField = line.items
+    .filter((i) => i.x >= labelX && i.x < labelX + 260)
     .map((i) => i.str)
     .join(' ')
     .replace(new RegExp(label.source, 'i'), '')
-    .replace(/^[:\-\s]+/, '')
+    .replace(/^[:.\-\s]+/, '')
     .trim();
   if (rightSameField) return rightSameField;
   if (right && after.length === 1) return right;
@@ -117,6 +122,9 @@ function valueFor(line, label, lines, labelX) {
   return below ? below.map((i) => i.str).join(' ').replace(/^[:\-\s]+/, '').trim() : '';
 }
 
+const LOT_LINE = /^(?:N\.?\s?K\.?\s?I\.?\s?L|K\.?\s?I\.?\s?L|I\.?\s?L|D\.?\s?D|S\.?\s?T\.?\s?T\.?\s?L)\.?\s*(?:No\.?\s*)?\d/i;
+const MONTH_LINE = /^(?:\d{1,2}[\s-]+)?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[\s,.-]+\d{4}$/i;
+
 /**
  * Page numbers, headers and footers are also text. Anything in the top or
  * bottom margin is ignored so a stray "1" cannot be mistaken for a heading.
@@ -126,7 +134,7 @@ const inBody = (l, h) => l.y > h * 0.06 && l.y < h * 0.9;
 function parseCover(lines, pageHeight) {
   const out = {
     site: '', title: '', submission: '',
-    date: '', refNo: '', bdRefNo: '',
+    date: '', refNo: '', bdRefNo: '', projectRefNo: '',
     preparedBy: '', checkedBy: '', approvedBy: '',
   };
 
@@ -166,7 +174,12 @@ function parseCover(lines, pageHeight) {
       const m = l.text.match(/^\((.+)\)$/);
       // "(1st Amendment)" on its own line names the submission, not the title.
       if (m) out.submission = m[1].trim();
-      else parts.push(l.text);
+      // The lot number closes the address block, so what came before it is the
+      // client and the site — not the title. A big logo ("WSP") otherwise
+      // passes for the site and pushes the whole address into the title.
+      else if (LOT_LINE.test(l.text)) out.site = [out.site, ...parts.splice(0), l.text].join(' ').trim();
+      // A bare "NOV-2026" is a date.
+      else if (!MONTH_LINE.test(l.text)) parts.push(l.text.replace(/\s*[-–—]$/, ''));
     }
     out.title = parts.join(' — ').trim();
   }

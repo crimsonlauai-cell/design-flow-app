@@ -196,6 +196,9 @@ export function Modal({ open, title, onClose, children, footer, width = 'max-w-l
           long list (an extracted drawings set runs to 28+ rows) stays reachable
           and the header and footer buttons never scroll out of sight. */}
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={typeof title === 'string' ? title : undefined}
         className={clsx(
           'glass-strong flex max-h-[calc(100vh-2rem)] w-full flex-col overflow-hidden rounded-2xl',
           width

@@ -321,6 +321,12 @@ async function askRegion(raster, box, width, deg, signal) {
     drawingTitle: String(d.drawingTitle || '').trim(),
     revision: String(d.revision || '').trim(),
   };
+  // A long number printed over two lines ("2537198A/" then "FN/001") came back
+  // with its second half in the revision box. No revision contains a slash.
+  if (/^[A-Z]{1,4}(\/[A-Z]{1,4})*\/\d+$/i.test(answer.revision)) {
+    answer.drawingNo = `${answer.drawingNo.replace(/\/$/, '')}/${answer.revision}`;
+    answer.revision = '';
+  }
   if (!plausibleNo(answer.drawingNo) || !answer.drawingTitle) return null;
   return answer;
 }
