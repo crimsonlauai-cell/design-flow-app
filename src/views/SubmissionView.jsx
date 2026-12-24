@@ -279,6 +279,7 @@ export default function SubmissionView() {
   const loadPackages = useStore((s) => s.loadPackages);
   const setDeadline = useStore((s) => s.setDeadline);
   const state = useStore((s) => s.submissions[submissionKeyOf(projectId, packageId, submissionId)]);
+  const unreadable = useStore((s) => s.unreadableSubmissions[submissionKeyOf(projectId, packageId, submissionId)]);
   const doc = useStore((s) => s.projectPackages[projectId]);
   const [activeStage, setActiveStage] = useState(null);
   // Opened when Stage 2 closes: the package has gone out, so the Outgoing
@@ -406,6 +407,13 @@ export default function SubmissionView() {
           {state.completion?.[3] ? 'Completed' : `Stage ${currentStageOf(state)} in progress`}
         </Badge>
       </div>
+
+      {unreadable && (
+        <p role="alert" className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-status-red">
+          This submission could not be read, so what is below may be incomplete and nothing can be saved. Reload the
+          page. · 未能讀取此 submission，以下內容可能不完整，亦不能儲存，請重新載入頁面。
+        </p>
+      )}
 
       <StageTabs state={state} active={activeStage} onSelect={setActiveStage} />
 

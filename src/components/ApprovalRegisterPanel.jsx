@@ -163,6 +163,8 @@ export default function ApprovalRegisterPanel({ project, packages = [] }) {
       setDirty(false);
       setSavedTick(true);
       setTimeout(() => setSavedTick(false), 2500);
+    } catch (e) {
+      window.alert(`Not saved · 未能儲存\n${e?.message || e}`);
     } finally {
       setSaving(false);
     }

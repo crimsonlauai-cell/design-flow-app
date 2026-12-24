@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { StorageProvider } from './StorageProvider';
 import { useStore } from '../../store/useStore';
+import { checkSession, isLoginRequired, loginAgain } from '../access';
 
 // ---------------------------------------------------------------------------
 // ApiProvider — the Design Flow API (server/): state documents in MySQL, files
@@ -11,6 +12,21 @@ import { useStore } from '../../store/useStore';
 export const API_BASE = '/designapi';
 
 const http = axios.create({ baseURL: API_BASE, timeout: 30000 });
+http.interceptors.response.use(undefined, async (e) => {
+  let body = e?.response?.data;
+  // A file is fetched as bytes, so its error answer arrives as bytes too.
+  if (body instanceof ArrayBuffer) {
+    try {
+      body = JSON.parse(new TextDecoder().decode(body));
+      e.response.data = body;
+    } catch {
+      /* not ours: leave it */
+    }
+  }
+  if (!isLoginRequired(e?.response?.status, body)) throw e;
+  await loginAgain();
+  return http.request(e.config);
+});
 
 /** The API answers {status:'error', message}; surface that, not "Request failed with status code 502". */
 function reason(e) {
@@ -42,6 +58,9 @@ export class ApiProvider extends StorageProvider {
   async uploadDocument({ file, base64, fileName, mimeType, folderPath = [], onProgress }) {
     const body = file || new Blob([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], { type: mimeType });
     try {
+      // Refusing a 130 MB upload after it was sent wastes minutes and can reach
+      // the browser as a bare network error, so ask first.
+      if (!(await checkSession())) await loginAgain();
       const res = await http.put('/files', body, {
         params: { folder: JSON.stringify(folderPath), name: fileName },
         headers: { 'Content-Type': mimeType || 'application/octet-stream' },
@@ -60,7 +79,7 @@ export class ApiProvider extends StorageProvider {
   async fetchDocument(ref) {
     try {
       // `ref` is the fileUrl the API handed out: /designapi/files?path=[…]
-      const res = await axios.get(ref, { responseType: 'arraybuffer', timeout: 0 });
+      const res = await http.get(ref, { baseURL: '', responseType: 'arraybuffer', timeout: 0 });
       const path = JSON.parse(new URL(ref, window.location.origin).searchParams.get('path') || '[]');
       return {
         base64: bytesToBase64(res.data),

@@ -4,6 +4,8 @@
 // database or Nextcloud — a missing value stops the API at start-up instead.
 // ---------------------------------------------------------------------------
 
+import { MIN_PASSWORD_LENGTH } from './access.js';
+
 /** URL prefix for every route. IT routes https://…/designapi/ to this API. */
 export const API_PATH = '/designapi';
 
@@ -18,6 +20,7 @@ const REQUIRED = [
   'NEXTCLOUD_USER',
   'NEXTCLOUD_PASSWORD',
   'NEXTCLOUD_ROOT',
+  'ACCESS_PASSWORD',
 ];
 
 export function loadConfig(env = process.env) {
@@ -30,7 +33,11 @@ export function loadConfig(env = process.env) {
     const llmMissing = ['VLLM_MODEL', 'VLLM_API_KEY'].filter((k) => !String(env[k] ?? '').trim());
     if (llmMissing.length) throw new Error(`server/.env sets VLLM_BASE_URL but is missing: ${llmMissing.join(', ')}.`);
   }
+  if (env.ACCESS_PASSWORD.trim().length < MIN_PASSWORD_LENGTH) {
+    throw new Error(`server/.env: ACCESS_PASSWORD must have at least ${MIN_PASSWORD_LENGTH} characters.`);
+  }
   return {
+    accessPassword: env.ACCESS_PASSWORD.trim(),
     port: Number(env.PORT),
     db: {
       host: env.DB_HOST,

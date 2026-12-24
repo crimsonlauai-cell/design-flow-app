@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { HashRouter, Routes, Route } from 'react-router-dom';
 import { useStore } from './store/useStore';
+import AccessGate from './components/AccessGate';
 import IdentityGate from './components/IdentityGate';
 import MainLayout from './layouts/MainLayout';
 import Dashboard from './views/Dashboard';
@@ -11,7 +12,7 @@ import DesignCalendar from './views/DesignCalendar';
 // so it carries pdf.js. Split out of the initial download.
 const AuditView = lazy(() => import('./views/AuditView'));
 
-function App() {
+function Site() {
   const signedIn = useStore((s) => s.signedIn);
 
   // Nothing is reachable until someone has said who they are — otherwise their
@@ -40,6 +41,14 @@ function App() {
         </Routes>
       </MainLayout>
     </HashRouter>
+  );
+}
+
+function App() {
+  return (
+    <AccessGate>
+      <Site />
+    </AccessGate>
   );
 }
 

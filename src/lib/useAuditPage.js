@@ -65,6 +65,10 @@ export function useAuditPage({ project, docKey, build }) {
       setDirty(false);
       setAuditDirty(false);
       setSavedTick(new Date().toLocaleTimeString('en-GB'));
+      return true;
+    } catch (e) {
+      window.alert(`Not saved · 未能儲存\n${e?.message || e}`);
+      return false; // AuditView stays on this page
     } finally {
       setSaving(false);
     }

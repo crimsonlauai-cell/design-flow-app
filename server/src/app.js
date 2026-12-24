@@ -9,6 +9,9 @@ import { DmsError } from './nextcloud.js';
 // storage provider is the only front-end file that had to change.
 //
 //   GET  /designapi/health                    API, MySQL, Nextcloud and language-model reachability
+//   GET  /designapi/session                   is this browser signed in?
+//   POST /designapi/session  {password}       sign in   ·   DELETE signs out
+//   -- everything below needs the session cookie (access.js) --
 //   GET  /designapi/state?key=K               one state document
 //   POST /designapi/states   {keys:[…]}        many state documents
 //   PUT  /designapi/state    {key,stateData}   write one state document
@@ -42,18 +45,26 @@ const SHARE_ROLES = ['Design Team', 'System Admin'];
 /** Today in Hong Kong as YYYY-MM-DD (toISOString would give the UTC day). */
 const hkDate = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Hong_Kong' }).format(new Date());
 
-export function createApp({ stateStore, dms, llm = null, version = '' }) {
+export function createApp({ stateStore, dms, access, llm = null, version = '' }) {
+  // Fail closed: an API wired up without the password check must not start.
+  if (!access) throw new Error('createApp needs access (see access.js)');
   const app = express();
+  // The proxy on this machine names the real client; needed to count wrong passwords per address.
+  app.set('trust proxy', 'loopback');
   app.disable('x-powered-by');
   const api = express.Router();
   const json = express.json({ limit: '25mb' });
 
-  api.get('/health', async (_req, res) => {
+  // Open to all, so the reason for a failure (it can name hosts and accounts)
+  // goes to the API log, and to the caller only once signed in.
+  api.get('/health', async (req, res) => {
+    const detailed = access.isOpen(req);
     const check = async (fn) => {
       try {
         return await fn();
       } catch (e) {
-        return `error: ${e.message}`;
+        console.error('[health]', e.message);
+        return detailed ? `error: ${e.message}` : 'error (see the API log)';
       }
     };
     const [db, dmsState, llmState] = await Promise.all([
@@ -63,6 +74,12 @@ export function createApp({ stateStore, dms, llm = null, version = '' }) {
     ]);
     res.json({ status: 'ok', version, db, dms: dmsState, llm: llmState });
   });
+
+  api.get('/session', (req, res) => res.json({ status: 'success', open: access.isOpen(req) }));
+  api.post('/session', express.json({ limit: '2kb' }), access.login);
+  api.delete('/session', access.logout);
+
+  api.use(access.guard);
 
   api.get('/state', async (req, res) => {
     const key = String(req.query.key || '');

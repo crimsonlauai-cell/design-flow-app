@@ -4,7 +4,8 @@ import { getStorage } from '../services/storage';
 // ---------------------------------------------------------------------------
 // Who is using this browser.
 //
-// This is IDENTITY, not authentication. There is no password and nothing is
+// This is IDENTITY, not authentication. The site password (AccessGate) lets
+// people in; after it, nothing about WHO they are is
 // verified — a tester types their name and is in. That is deliberate for the
 // colleague trial (see the beta plan): real login arrives when the company IT
 // department takes the app over, and anything built here would be thrown away.

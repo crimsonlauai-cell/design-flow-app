@@ -271,11 +271,19 @@ export const useStore = create((set, get) => ({
         'This project has not loaded yet — reload the page before adding or changing anything, so nothing already saved is overwritten.'
       );
     }
+    const before = get().projectPackages[projectId];
     set((st) => ({ projectPackages: { ...st.projectPackages, [projectId]: doc } }));
     try {
       await getStorage().saveState(`${projectId}/packages`, doc);
     } catch (e) {
-      console.error('Persist packages failed (kept in memory):', e);
+      console.error('Persist packages failed:', e);
+      // Take it off the screen again and say so: a package that is not stored must not look added.
+      set((st) =>
+        st.projectPackages[projectId] === doc
+          ? { projectPackages: { ...st.projectPackages, [projectId]: before } }
+          : {}
+      );
+      throw new Error(`Could not save — nothing was stored. Try again. · 未能儲存，請再試一次。(${e?.message || e})`);
     }
   },
 
@@ -513,11 +521,19 @@ export const useStore = create((set, get) => ({
     try {
       const remote = await getStorage().loadState(key);
       const state = remote || emptySubmissionState();
-      set((st) => ({ submissions: { ...st.submissions, [key]: state } }));
+      set((st) => ({
+        submissions: { ...st.submissions, [key]: state },
+        unreadableSubmissions: { ...st.unreadableSubmissions, [key]: false },
+      }));
       return state;
     } catch {
-      const state = get().submissions[key] || emptySubmissionState();
-      set((st) => ({ submissions: { ...st.submissions, [key]: state } }));
+      // Never read = unknown, not empty. _persist refuses to write over it.
+      const known = get().submissions[key];
+      const state = known || emptySubmissionState();
+      set((st) => ({
+        submissions: { ...st.submissions, [key]: state },
+        unreadableSubmissions: known ? st.unreadableSubmissions : { ...st.unreadableSubmissions, [key]: true },
+      }));
       return state;
     } finally {
       set({ loadingSubmission: false });
@@ -574,6 +590,12 @@ export const useStore = create((set, get) => ({
   },
 
   async _persist(key, next) {
+    if (get().unreadableSubmissions[key]) {
+      throw new Error(
+        'This submission could not be read — reload the page before saving, so nothing already saved is overwritten. · 未能讀取現有資料，請先重新載入頁面再儲存，以免覆蓋已有內容。'
+      );
+    }
+    const before = get().submissions[key];
     // Show it immediately — the user should not watch a spinner for a change
     // that is already decided.
     set((st) => ({ submissions: { ...st.submissions, [key]: next } }));
@@ -585,6 +607,8 @@ export const useStore = create((set, get) => ({
       // the only trace was one console line nobody was watching. Every caller
       // gets the failure and has to say so.
       console.error('Persist failed:', e);
+      // Nor leave it on screen: saving again would then store it twice.
+      set((st) => (st.submissions[key] === next ? { submissions: { ...st.submissions, [key]: before } } : {}));
       throw new Error(
         `Could not save — nothing was stored. Try again. · 未能儲存，內容並未寫入，請再試一次。(${e?.message || e})`
       );
@@ -703,17 +727,28 @@ export const useStore = create((set, get) => ({
   // live at project level rather than inside the ISO 9001 audit set (e.g. the
   // Approval Register). Same cache-then-revalidate contract as auditDocs.
   projectDocs: {},
+  // Project and audit documents whose read failed with nothing cached. They look
+  // empty, so saving one would erase what is stored; the two saves refuse.
+  unreadDocs: {},
+  _refuseUnread(key) {
+    if (get().unreadDocs[key]) {
+      throw new Error('This document could not be read — reload the page before saving, so nothing already saved is overwritten. · 未能讀取現有資料，請先重新載入頁面再儲存，以免覆蓋已有內容。');
+    }
+  },
 
   async loadProjectDoc(projectId, name) {
     const key = `${projectId}/${name}`;
     try {
       const data = await getStorage().loadState(key);
-      set((st) => ({ projectDocs: { ...st.projectDocs, [key]: data || {} } }));
+      set((st) => ({
+        projectDocs: { ...st.projectDocs, [key]: data || {} },
+        unreadDocs: { ...st.unreadDocs, [key]: false },
+      }));
       return data || {};
     } catch {
-      const data = get().projectDocs[key] || {};
-      set((st) => ({ projectDocs: { ...st.projectDocs, [key]: data } }));
-      return data;
+      const known = get().projectDocs[key];
+      if (!known) set((st) => ({ unreadDocs: { ...st.unreadDocs, [key]: true } }));
+      return known || {};
     }
   },
 
@@ -724,12 +759,9 @@ export const useStore = create((set, get) => ({
   async saveProjectDoc(projectId, name, data) {
     const key = `${projectId}/${name}`;
     const next = { ...data, savedAt: new Date().toISOString(), savedBy: get().currentUser };
+    get()._refuseUnread(key);
+    await getStorage().saveState(key, next); // throws: the caller must say it was not saved
     set((st) => ({ projectDocs: { ...st.projectDocs, [key]: next } }));
-    try {
-      await getStorage().saveState(key, next);
-    } catch (e) {
-      console.error('Persist project doc failed (kept in memory):', e);
-    }
     return next;
   },
 
@@ -743,12 +775,15 @@ export const useStore = create((set, get) => ({
     const key = `${projectId}/audit/${docKey}`;
     try {
       const data = await getStorage().loadState(key);
-      set((st) => ({ auditDocs: { ...st.auditDocs, [key]: data || {} } }));
+      set((st) => ({
+        auditDocs: { ...st.auditDocs, [key]: data || {} },
+        unreadDocs: { ...st.unreadDocs, [key]: false },
+      }));
       return data || {};
     } catch {
-      const data = get().auditDocs[key] || {};
-      set((st) => ({ auditDocs: { ...st.auditDocs, [key]: data } }));
-      return data;
+      const known = get().auditDocs[key];
+      if (!known) set((st) => ({ unreadDocs: { ...st.unreadDocs, [key]: true } }));
+      return known || {};
     }
   },
 
@@ -759,12 +794,9 @@ export const useStore = create((set, get) => ({
   async saveAuditDoc(projectId, docKey, data) {
     const key = `${projectId}/audit/${docKey}`;
     const next = { ...data, savedAt: new Date().toISOString(), savedBy: get().currentUser };
+    get()._refuseUnread(key);
+    await getStorage().saveState(key, next); // throws: the caller must say it was not saved
     set((st) => ({ auditDocs: { ...st.auditDocs, [key]: next } }));
-    try {
-      await getStorage().saveState(key, next);
-    } catch (e) {
-      console.error('Persist audit doc failed (kept in memory):', e);
-    }
     return next;
   },
 

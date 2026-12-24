@@ -4,6 +4,7 @@ import http from 'node:http';
 import { createApp } from '../src/app.js';
 import { createNextcloud, checkSegments } from '../src/nextcloud.js';
 import { loadConfig } from '../src/config.js';
+import { createAccess } from '../src/access.js';
 
 // ---------------------------------------------------------------------------
 // End-to-end over real HTTP: browser-side requests → this API → a fake
@@ -13,6 +14,16 @@ import { loadConfig } from '../src/config.js';
 
 const USER = 'tester';
 const PASS = 'not-a-real-password';
+const SITE_PASSWORD = 'test site password';
+const newAccess = (extra) => createAccess({ password: SITE_PASSWORD, cookiePath: '/designapi', ...extra });
+
+// Every session signed with the same password is valid on every test app, so
+// one cookie serves them all. `rawFetch` is a visitor without it.
+const rawFetch = globalThis.fetch;
+let cookie = '';
+const fetch = (url, init = {}) => rawFetch(url, { ...init, headers: { ...init.headers, cookie } });
+const signIn = (url, password = SITE_PASSWORD, headers = {}) =>
+  rawFetch(`${url}/session`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify({ password }) });
 
 /** Minimal WebDAV: MKCOL, PUT (honours If-None-Match), GET, PROPFIND, Basic auth. */
 function fakeNextcloud() {
@@ -126,10 +137,12 @@ before(async () => {
   const app = createApp({
     stateStore: store,
     dms: createNextcloud({ url: ncUrl, user: USER, password: PASS, root: 'UAT_Test' }),
+    access: newAccess(),
     version: 'test',
   });
   api = http.createServer(app);
   apiUrl = `${await listen(api)}/designapi`;
+  cookie = (await signIn(apiUrl)).headers.get('set-cookie').split(';')[0];
 });
 
 after(() => {
@@ -215,6 +228,7 @@ test('a wrong Nextcloud login is reported without leaking it', async () => {
   const app = createApp({
     stateStore: memoryStore(),
     dms: createNextcloud({ url: ncUrl, user: USER, password: 'wrong', root: 'X' }),
+    access: newAccess(),
   });
   const srv = http.createServer(app);
   const url = await listen(srv);
@@ -258,7 +272,7 @@ test('ai/generate: text and images go out as one chat message, thinking off', as
     return new Response(JSON.stringify({ choices: [{ message: { content: '<think>x</think> Revised layout' } }] }), { status: 200 });
   };
   const llm = createLlm({ baseUrl: 'https://llm.test/v1', model: 'qwen', apiKey: 'k' }, fake);
-  const app = createApp({ stateStore: memoryStore(), dms: { ping: async () => true }, llm, version: 't' });
+  const app = createApp({ stateStore: memoryStore(), dms: { ping: async () => true }, access: newAccess(), llm, version: 't' });
   const srv = http.createServer(app);
   const url = `${await listen(srv)}/designapi`;
   try {
@@ -356,4 +370,105 @@ test('share: one public read-only link per file, reused, labelled with who; Desi
     body: JSON.stringify({ path: ['P7', 'nope.pdf'], by: { name: 'A', role: 'Design Team' } }),
   });
   assert.equal(missing.status, 404);
+});
+
+// ---------------------------------------------------------------------------
+// The site password
+// ---------------------------------------------------------------------------
+
+test('without the password nothing can be read, written, deleted, shared or asked', async () => {
+  store.docs.set('SECRET/1', { a: 1 });
+  nc.files.set('UAT_Test/keep.pdf', { body: Buffer.from('x'), type: 'application/pdf' });
+  const p = encodeURIComponent('["keep.pdf"]');
+  const callsBefore = nc.calls.length;
+  for (const [method, path] of [
+    ['GET', '/state?key=SECRET/1'],
+    ['POST', '/states'],
+    ['PUT', '/state'],
+    ['DELETE', '/state?key=SECRET/1'],
+    ['GET', `/files?path=${p}`],
+    ['PUT', `/files?folder=${encodeURIComponent('["P1"]')}&name=z.txt`],
+    ['DELETE', `/files?path=${p}`],
+    ['POST', '/files/share'],
+    ['GET', '/ai/status'],
+    ['POST', '/ai/generate'],
+    ['GET', '/STATE/?key=SECRET/1'],
+  ]) {
+    for (const headers of [{}, { cookie: 'design_flow_session=9999999999999.forged' }, { cookie: 'design_flow_session=' }]) {
+      const r = await rawFetch(`${apiUrl}${path}`, { method, headers, ...(method === 'GET' ? {} : { body: '{}' }) });
+      assert.equal(r.status, 401, `${method} ${path}`);
+      assert.equal((await r.json()).code, 'login_required');
+    }
+  }
+  assert.ok(store.docs.has('SECRET/1'));
+  assert.ok(nc.files.has('UAT_Test/keep.pdf'));
+  assert.equal(nc.calls.length, callsBefore); // Nextcloud was never even asked
+});
+
+test('session: wrong password refused, right one opens, cookie is HttpOnly, sign-out clears it', async () => {
+  assert.equal((await (await rawFetch(`${apiUrl}/session`)).json()).open, false);
+  const wrong = await signIn(apiUrl, 'nope');
+  assert.equal(wrong.status, 401);
+  assert.equal(wrong.headers.get('set-cookie'), null);
+
+  const ok = await signIn(apiUrl);
+  assert.equal(ok.status, 200);
+  assert.match(ok.headers.get('set-cookie'), /Path=\/designapi;.*HttpOnly; Secure; SameSite=Lax/);
+  assert.equal((await (await fetch(`${apiUrl}/session`)).json()).open, true);
+
+  const out = await fetch(`${apiUrl}/session`, { method: 'DELETE' });
+  assert.match(out.headers.get('set-cookie'), /design_flow_session=;/);
+});
+
+test('session: ten wrong tries lock that address only, for 15 minutes; sessions expire after 7 days', async () => {
+  let clock = 1_800_000_000_000;
+  const srv = http.createServer(createApp({ stateStore: memoryStore(), dms: { ping: async () => true }, access: newAccess({ now: () => clock }) }));
+  const url = `${await listen(srv)}/designapi`;
+  const from = (ip) => ({ 'X-Forwarded-For': ip });
+  try {
+    for (let i = 0; i < 10; i++) assert.equal((await signIn(url, 'bad', from('203.0.113.1'))).status, 401);
+    assert.equal((await signIn(url, SITE_PASSWORD, from('203.0.113.1'))).status, 429);
+    // Putting another address in front does not get round it: the proxy's own entry is last.
+    assert.equal((await signIn(url, SITE_PASSWORD, from('1.2.3.4, 203.0.113.1'))).status, 429);
+    assert.equal((await signIn(url, SITE_PASSWORD, from('203.0.113.2'))).status, 200);
+
+    clock += 15 * 60 * 1000;
+    const ok = await signIn(url, SITE_PASSWORD, from('203.0.113.1'));
+    assert.equal(ok.status, 200);
+    const session = { headers: { cookie: ok.headers.get('set-cookie').split(';')[0] } };
+    assert.equal((await rawFetch(`${url}/state?key=x`, session)).status, 200);
+    clock += 7 * 24 * 60 * 60 * 1000;
+    assert.equal((await rawFetch(`${url}/state?key=x`, session)).status, 401);
+  } finally {
+    srv.close();
+  }
+});
+
+test('session: a new password signs everyone out', async () => {
+  const other = createAccess({ password: 'another password', cookiePath: '/designapi' });
+  assert.equal(other.isOpen({ headers: { cookie } }), false);
+  assert.equal(newAccess().isOpen({ headers: { cookie } }), true);
+});
+
+test('the API will not start without a proper password', () => {
+  assert.throws(() => createApp({ stateStore: memoryStore(), dms: {} }), /access/);
+  const env = Object.fromEntries(['PORT', 'DB_HOST', 'DB_PORT', 'DB_USER', 'DB_PASSWORD', 'DB_NAME', 'NEXTCLOUD_URL', 'NEXTCLOUD_USER', 'NEXTCLOUD_PASSWORD', 'NEXTCLOUD_ROOT'].map((k) => [k, '1']));
+  assert.throws(() => loadConfig(env), /missing: ACCESS_PASSWORD/);
+  assert.throws(() => loadConfig({ ...env, ACCESS_PASSWORD: 'short' }), (e) => /at least 12/.test(e.message) && !/short/.test(e.message));
+  assert.equal(loadConfig({ ...env, ACCESS_PASSWORD: 'long enough password' }).accessPassword, 'long enough password');
+});
+
+test('health hides the reason for a failure from strangers', async () => {
+  const srv = http.createServer(createApp({
+    stateStore: { ping: async () => { throw new Error('no access for user design@db-host'); } },
+    dms: { ping: async () => true },
+    access: newAccess(),
+  }));
+  const url = `${await listen(srv)}/designapi/health`;
+  try {
+    assert.doesNotMatch(await (await rawFetch(url)).text(), /db-host/);
+    assert.match(await (await fetch(url)).text(), /db-host/);
+  } finally {
+    srv.close();
+  }
 });

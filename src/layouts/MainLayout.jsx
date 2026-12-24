@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Bell, ChevronDown, ShieldCheck, LayoutDashboard, TriangleAlert, LogOut, CalendarDays } from 'lucide-react';
+import { Bell, ChevronDown, ShieldCheck, LayoutDashboard, TriangleAlert, LogOut, CalendarDays, Lock } from 'lucide-react';
 import { canSeeCalendar } from '../views/DesignCalendar';
 import { useStore } from '../store/useStore';
 import { ROLES } from '../models/schema';
 import { SELECTABLE_ROLES, loadRoster } from '../lib/identity';
 import { isLocalMode } from '../services/storage';
+import { logout } from '../services/access';
 import ConfirmHost from '../components/ConfirmHost';
 import logo from '../../Resource/Company Logo/logo.jpg';
 import HelpTip from '../components/HelpTip';
@@ -94,6 +95,19 @@ function RoleSwitcher() {
             <LogOut className="h-3.5 w-3.5" />
             Sign in as someone else / 改用其他身份
           </button>
+          {!isLocalMode() && (
+            <button
+              onClick={() =>
+                logout()
+                  .then(() => window.location.reload())
+                  .catch((e) => window.alert(e.message))
+              }
+              className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-slate-600 transition hover:text-status-red"
+            >
+              <Lock className="h-3.5 w-3.5" />
+              Lock this browser / 鎖定此瀏覽器
+            </button>
+          )}
         </div>
       )}
     </div>

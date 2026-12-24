@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import { readFileSync } from 'node:fs';
-import { loadConfig } from './config.js';
+import { API_PATH, loadConfig } from './config.js';
+import { createAccess } from './access.js';
 import { createPool, createMysqlStateStore } from './stateStore.js';
 import { createNextcloud } from './nextcloud.js';
 import { createLlm } from './llm.js';
@@ -13,6 +14,7 @@ const app = createApp({
   stateStore: createMysqlStateStore(createPool(config.db)),
   dms: createNextcloud(config.nextcloud),
   llm: config.llm ? createLlm(config.llm) : null,
+  access: createAccess({ password: config.accessPassword, cookiePath: API_PATH }),
   version,
 });
 

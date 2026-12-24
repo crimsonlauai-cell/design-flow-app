@@ -11,7 +11,18 @@
 // 用家體驗場 could never reach (decision 2026-12-17).
 // ---------------------------------------------------------------------------
 
+import { isLoginRequired, loginAgain } from '../services/access';
+
 const AI_PATH = '/designapi/ai';
+
+/** One call to the API; if the session has ended, waits for the password and asks again. */
+async function ask(path, init) {
+  const res = await fetch(`${AI_PATH}${path}`, init());
+  const data = await res.json().catch(() => ({}));
+  if (!isLoginRequired(res.status, data)) return { res, data };
+  await loginAgain();
+  return ask(path, init);
+}
 
 /** Shown in the UI as the model's name. */
 export const MODEL_LABEL = 'Qwen (IT)';
@@ -24,8 +35,8 @@ export async function modelAvailable() {
   if (statusCache && Date.now() - statusCache.at < STATUS_TTL_MS) return statusCache.available;
   let available = false;
   try {
-    const r = await fetch(`${AI_PATH}/status`, { signal: AbortSignal.timeout(15_000) });
-    available = r.ok && (await r.json()).available === true;
+    const { res, data } = await ask('/status', () => ({ signal: AbortSignal.timeout(15_000) }));
+    available = res.ok && data.available === true;
   } catch {
     available = false;
   }
@@ -40,7 +51,7 @@ export async function modelAvailable() {
  * @returns {Promise<string>} the reply text
  */
 export async function generate({ prompt, images, options = {}, signal } = {}) {
-  const res = await fetch(`${AI_PATH}/generate`, {
+  const { res, data } = await ask('/generate', () => ({
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -50,8 +61,7 @@ export async function generate({ prompt, images, options = {}, signal } = {}) {
       temperature: options.temperature ?? 0,
     }),
     signal,
-  });
-  const data = await res.json().catch(() => ({}));
+  }));
   if (!res.ok || data.status !== 'success') {
     statusCache = null; // re-check next time rather than trusting a stale "up"
     throw new Error(data.message || `The AI request failed (HTTP ${res.status})`);

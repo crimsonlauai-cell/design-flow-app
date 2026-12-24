@@ -43,6 +43,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev-up.ps1 -Stop
 | SSH 等 180 秒都未開 | 密碼錯或者用戶未打。叫用戶睇 SSH 視窗。見到 `REMOTE HOST IDENTIFICATION HAS CHANGED` → 停手，通知 IT，唔好自己改 known_hosts |
 | `db` 報 `ECONNREFUSED 127.0.0.1:3307` | SSH 通道冇開或者斷咗 |
 | `db` 報 `caching_sha2_password` | `server/.env` 嘅 `DB_HOST` 唔係 `127.0.0.1`。只有 loopback 先准攞 MySQL 公開金鑰（`server/src/stateStore.js`） |
+| API 起唔到，視窗寫 `missing: ACCESS_PASSWORD` 或者 `at least 12 characters` | `server/.env` 未填全站密碼，叫用戶自己加（最少 12 個字元） |
+| `db`／`dms` 只寫 `error (see the API log)` | 未登入時唔會顯示原因，睇 API 視窗嗰行 `[health]` |
 | `dms` 唔係 true | Nextcloud 帳號、密碼或者 `NEXTCLOUD_ROOT` 錯，叫用戶自己核對 `server/.env` |
 | `llm` 係 `not configured` | `server/.env` 未填 `VLLM_BASE_URL` / `VLLM_MODEL` / `VLLM_API_KEY` |
 | `llm` 報 `HTTP 502` / `unreachable` | IT 嘅 vLLM 主機冇開（網址係 temp-llm-api，臨時性質），唔關我哋事；通知 IT |

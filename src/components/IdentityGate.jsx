@@ -6,7 +6,7 @@ import { Button, Input, Select } from './ui';
 import { APP_NAME, APP_VERSION } from '../lib/appInfo';
 
 // ---------------------------------------------------------------------------
-// First visit: say who you are, and you are in. No approval, no password.
+// First visit, after the site password (AccessGate): say who you are. No approval.
 //
 // It blocks the app rather than sitting in a corner, because the name entered
 // here becomes the owner of everything that person uploads — a tester who skips
@@ -51,11 +51,10 @@ export default function IdentityGate() {
         </div>
 
         <p className="mb-1 text-sm text-slate-600">
-          Tell us who you are. There is nothing to apply for and no password — enter your name and
-          start.
+          Tell us who you are. There is nothing to apply for — enter your name and start.
         </p>
         <p className="mb-6 text-xs text-slate-500">
-          請填寫你的姓名。毋須申請及審批，亦不設密碼，填妥即可開始使用。
+          請填寫你的姓名。毋須申請及審批，填妥即可開始使用。
         </p>
 
         <Input
