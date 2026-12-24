@@ -94,7 +94,8 @@ export default function AuditView() {
       thirdLabel: 'Discard',
     });
     if (r === true) {
-      if (auditSaveHandler) await auditSaveHandler();
+      // false = not saved (it failed, or the user kept the signatures): stay.
+      if (auditSaveHandler && (await auditSaveHandler()) === false) return undefined;
       go();
     } else if (r === 'third') {
       setAuditDirty(false);

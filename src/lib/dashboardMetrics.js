@@ -1,4 +1,4 @@
-import { STAGES, STAGE_ORDER } from '../models/schema';
+import { STAGE_ORDER } from '../models/schema';
 import { submissionStatus, finalStatusOf } from './submissionStatus';
 import { currentStageOf } from './stageMachine';
 import { daysRemaining } from './sla';
@@ -20,6 +20,8 @@ export function allSubmissions(projects, projectPackages, submissionStates) {
     (doc.packages || []).forEach((pkg) => {
       (doc.submissions?.[pkg.id] || []).forEach((sub) => {
         out.push({
+          key: submissionKeyOf(project.id, pkg.id, sub.id),
+          href: `/project/${project.id}/package/${pkg.id}/submission/${sub.id}`,
           project,
           pkg,
           submission: sub,
@@ -82,7 +84,9 @@ function groupConclusions(dates, now = new Date()) {
 }
 
 /**
- * @returns {{activeProjects, concluded, approved, inProgress, overdue,
+ * A running project is one nobody has marked completed (SCL, 2026-12-25).
+ *
+ * @returns {{activeProjects, overdueList, concluded, approved, inProgress, overdue,
  *            dueSoon, byStage, conclusions, byOutcome, total}}
  */
 export function dashboardMetrics(projects, projectPackages, submissionStates, now = new Date()) {
@@ -92,13 +96,14 @@ export function dashboardMetrics(projects, projectPackages, submissionStates, no
   const byOutcome = { Approved: 0, Disapproval: 0, Withdraw: 0 };
   let concluded = 0;
   let inProgress = 0;
-  let overdue = 0;
+  const overdueList = [];
   let dueSoon = 0;
   // Where the live work is sitting right now. Only submissions that have NOT
   // concluded count — a finished one is not waiting on anybody.
   const byStage = STAGE_ORDER.reduce((acc, st) => ({ ...acc, [st]: 0 }), {});
 
-  rows.forEach(({ state }) => {
+  rows.forEach((row) => {
+    const { state } = row;
     const status = submissionStatus(state);
     if (status.done) {
       concluded += 1;
@@ -118,38 +123,21 @@ export function dashboardMetrics(projects, projectPackages, submissionStates, no
     if (!deadline) return;
     const left = daysRemaining(deadline, now);
     if (left === null) return;
-    if (left < 0) overdue += 1;
+    if (left < 0) overdueList.push({ ...row, days: -left });
     else if (left <= 7) dueSoon += 1;
   });
 
   return {
-    activeProjects: projects.filter((p) => p.status === 'Active').length,
+    activeProjects: projects.filter((p) => p.status === 'Active' && !projectPackages[p.id]?.closed).length,
     total: rows.length,
     concluded, // all time — the running total, kept as context
     approved: byOutcome.Approved,
     inProgress,
     byStage,
-    overdue,
+    overdue: overdueList.length,
+    overdueList: overdueList.sort((a, b) => b.days - a.days),
     dueSoon,
     conclusions: groupConclusions(concludedDates, now),
     byOutcome,
-  };
-}
-
-/** Per-project roll-up for the project cards. */
-export function projectSummary(project, projectPackages, submissionStates) {
-  const rows = allSubmissions([project], projectPackages, submissionStates);
-  let done = 0;
-  let overdue = 0;
-  rows.forEach(({ state }) => {
-    if (submissionStatus(state).done) done += 1;
-    else if (state?.deadline && (daysRemaining(state.deadline) ?? 0) < 0) overdue += 1;
-  });
-  return {
-    packages: projectPackages[project.id]?.packages?.length ?? 0,
-    submissions: rows.length,
-    done,
-    overdue,
-    stage: STAGES.AUTHORITY, // reserved for a future per-stage breakdown
   };
 }

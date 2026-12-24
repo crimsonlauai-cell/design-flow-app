@@ -20,6 +20,8 @@ import clsx from 'clsx';
 import { submissionStatus } from '../lib/submissionStatus';
 import { stageStatus } from '../lib/stageMachine';
 import { daysRemaining } from '../lib/sla';
+import { todayISO } from '../lib/dates';
+import ProjectCompletion from '../components/ProjectCompletion';
 import ApprovalRegisterPanel from '../components/ApprovalRegisterPanel';
 import { PACKAGE_TYPES, OTHERS_PACKAGE, TARGET_DATES, STAGE_ORDER } from '../models/schema';
 import { Badge, Button, EmptyState, GlassCard, Input, Modal, Select } from '../components/ui';
@@ -58,6 +60,31 @@ export function splitSubmissionName(name) {
   const m = String(name || '').match(/^(.*?)\s*\((\d+(?:st|nd|rd|th)\s*attempt)\)$/i);
   if (m) return { type: m[1].trim(), attempt: m[2].toLowerCase() };
   return { type: String(name || '').trim(), attempt: ATTEMPTS[0] };
+}
+
+/**
+ * When work on the submission began. The timeline draws Stage 1 from here, and
+ * nothing else in the system knows it (SCL, 2026-12-25).
+ */
+function StartDate({ value, onChange, completed, late }) {
+  return (
+    <div className="mb-5">
+      <Input label="Start Date · 開始日期" type="date" value={value} onChange={(e) => onChange(e.target.value)} />
+      <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+        The day design work began. The Dashboard timeline measures Stage 1 from it. · 設計工作開始的日期，時間軸以此計算 Stage 1。
+      </p>
+      {completed && value > completed && (
+        <p className="mt-1 text-xs text-status-red">
+          Stage 1 was completed on {completed}, so it cannot start later than that. · 不可遲於 Stage 1 完成日期。
+        </p>
+      )}
+      {late && (
+        <p className="mt-1 text-xs text-amber-700">
+          This is later than the draft target. Correct it if you are entering a past case. · 遲於初稿目標日期；如屬補錄舊個案，請更正。
+        </p>
+      )}
+    </div>
+  );
 }
 
 function PackageModal({ open, onClose, onSave, existing, existingNames = [] }) {
@@ -141,7 +168,7 @@ function PackageModal({ open, onClose, onSave, existing, existingNames = [] }) {
  * updateSubmission in the store. Renaming does change where future uploads land
  * in Drive, so a submission that already has records says so.
  */
-function EditSubmissionModal({ open, onClose, pkg, submission, existingNames = [], hasRecords, onSave }) {
+function EditSubmissionModal({ open, onClose, pkg, submission, existingNames = [], hasRecords, stage1Date, onSave }) {
   const seed = splitSubmissionName(submission.name);
   const [type, setType] = useState(
     SUBMISSION_TYPES.includes(seed.type) ? seed.type : SUBMISSION_TYPES[0]
@@ -150,6 +177,7 @@ function EditSubmissionModal({ open, onClose, pkg, submission, existingNames = [
   const [major, setMajor] = useState(!!submission.majorAmendment);
   const [externalDesigner, setExternalDesigner] = useState(!!submission.externalDesigner);
   const [externalDesignerName, setExternalDesignerName] = useState(submission.externalDesigner || '');
+  const [startDate, setStartDate] = useState(submission.startDate || '');
   const [targets, setTargets] = useState({
     targetDraftDate: submission.targetDraftDate || '',
     targetApprovalDate: submission.targetApprovalDate || '',
@@ -176,6 +204,7 @@ function EditSubmissionModal({ open, onClose, pkg, submission, existingNames = [
       await onSave({
         name,
         majorAmendment: major,
+        startDate,
         targets,
         externalDesigner: externalDesigner ? externalDesignerName.trim() : '',
       });
@@ -199,7 +228,7 @@ function EditSubmissionModal({ open, onClose, pkg, submission, existingNames = [
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={!allDates || outOfOrder || duplicate || busy} onClick={submit}>
+          <Button disabled={!allDates || outOfOrder || duplicate || busy || (!!stage1Date && startDate > stage1Date)} onClick={submit}>
             {busy ? 'Saving…' : 'Save Changes'}
           </Button>
         </>
@@ -275,6 +304,8 @@ function EditSubmissionModal({ open, onClose, pkg, submission, existingNames = [
         )}
       </div>
 
+      <StartDate value={startDate} onChange={setStartDate} completed={stage1Date} />
+
       <div className="grid gap-4 sm:grid-cols-3">
         {TARGET_DATES.map((d) => (
           <Input
@@ -300,6 +331,7 @@ function AddSubmissionModal({ open, onClose, projectId, pkg, existingNames = [],
   const [major, setMajor] = useState(false);
   const [externalDesigner, setExternalDesigner] = useState(false);
   const [externalDesignerName, setExternalDesignerName] = useState('');
+  const [startDate, setStartDate] = useState(todayISO);
   const [targets, setTargets] = useState({
     targetDraftDate: '',
     targetApprovalDate: '',
@@ -387,6 +419,7 @@ function AddSubmissionModal({ open, onClose, projectId, pkg, existingNames = [],
       await onCreate({
         name,
         majorAmendment: major,
+        startDate,
         targets,
         externalDesigner: externalDesigner ? externalDesignerName.trim() : '',
       });
@@ -411,7 +444,7 @@ function AddSubmissionModal({ open, onClose, projectId, pkg, existingNames = [],
             Cancel
           </Button>
           <Button
-            disabled={!allDates || outOfOrder || duplicate || busy || checking || (leftover && !reuse)}
+            disabled={!startDate || !allDates || outOfOrder || duplicate || busy || checking || (leftover && !reuse)}
             onClick={create}
           >
             {busy ? 'Creating…' : 'Create Submission'}
@@ -517,6 +550,12 @@ function AddSubmissionModal({ open, onClose, projectId, pkg, existingNames = [],
         )}
       </div>
 
+      <StartDate
+        value={startDate}
+        onChange={setStartDate}
+        late={!!targets.targetDraftDate && startDate > targets.targetDraftDate}
+      />
+
       <div className="rounded-xl border border-white/70 bg-white/50 p-4">
         <h4 className="mb-1 flex items-center gap-1.5 text-sm font-bold text-slate-800">
           <CalendarRange className="h-4 w-4 text-brand" />
@@ -605,6 +644,7 @@ export default function ProjectDetail() {
   const packages = doc?.packages || [];
   const submissionsOf = (packageId) => doc?.submissions?.[packageId] || [];
   const allowManage = can(role, ACTIONS.MANAGE);
+  const allowAdd = allowManage && !doc?.closed; // a completed project is reopened first
 
   return (
     <div className="space-y-6">
@@ -617,41 +657,50 @@ export default function ProjectDetail() {
       </nav>
 
       <GlassCard>
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold text-slate-800">{project.name}</h1>
-            <Badge tone={project.type === 'Tender' ? 'amber' : 'blue'}>{project.type}</Badge>
-          </div>
-          <Link to={`/project/${project.id}/audit`}>
-            <Button variant="secondary" icon={FileCheck2}>
-              ISO 9001 Audit
-            </Button>
-          </Link>
-        </div>
-        <p className="max-w-3xl text-sm text-slate-600">{project.description}</p>
-        <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-xs text-slate-500">
-          <span>
-            <strong className="text-slate-700">Client:</strong> {project.client || '—'}
-          </span>
-          <span>
-            <strong className="text-slate-700">Consultant:</strong> {project.consultant || '—'}
-          </span>
-          <span>
-            <strong className="text-slate-700">Period:</strong> {project.commencementDate || '—'} →{' '}
-            {project.completionDate || '—'}
-          </span>
-          {project.googleMapLink && (
-            <a
-              href={project.googleMapLink}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 font-medium text-brand hover:underline"
-            >
-              <MapPin className="h-3.5 w-3.5" />
-              Map
-            </a>
+        <ProjectCompletion project={project}>
+          {(completeButton) => (
+            <>
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <h1 className="text-2xl font-bold text-slate-800">{project.name}</h1>
+                  <Badge tone={project.type === 'Tender' ? 'amber' : 'blue'}>{project.type}</Badge>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Link to={`/project/${project.id}/audit`}>
+                    <Button variant="secondary" icon={FileCheck2}>
+                      ISO 9001 Audit
+                    </Button>
+                  </Link>
+                  {completeButton}
+                </div>
+              </div>
+              <p className="max-w-3xl text-sm text-slate-600">{project.description}</p>
+              <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-xs text-slate-500">
+                <span>
+                  <strong className="text-slate-700">Client:</strong> {project.client || '—'}
+                </span>
+                <span>
+                  <strong className="text-slate-700">Consultant:</strong> {project.consultant || '—'}
+                </span>
+                <span>
+                  <strong className="text-slate-700">Period:</strong> {project.commencementDate || '—'} →{' '}
+                  {project.completionDate || '—'}
+                </span>
+                {project.googleMapLink && (
+                  <a
+                    href={project.googleMapLink}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 font-medium text-brand hover:underline"
+                  >
+                    <MapPin className="h-3.5 w-3.5" />
+                    Map
+                  </a>
           )}
-        </div>
+              </div>
+            </>
+          )}
+        </ProjectCompletion>
       </GlassCard>
 
       {/* Authority decisions across the whole project — sits between the project
@@ -665,7 +714,7 @@ export default function ProjectDetail() {
           Submission Packages
           {packages.length > 0 && <Badge tone="slate">{packages.length}</Badge>}
         </h2>
-        {allowManage && (
+        {allowAdd && (
           <Button icon={Plus} onClick={() => setPkgModal({})}>
             Add Package
           </Button>
@@ -730,9 +779,11 @@ export default function ProjectDetail() {
                       <Button size="sm" variant="ghost" icon={Trash2} onClick={() => setConfirmDelete(pkg)}>
                         Delete
                       </Button>
-                      <Button size="sm" icon={Plus} onClick={() => setSubModal(pkg)}>
-                        Add Submission
-                      </Button>
+                      {allowAdd && (
+                        <Button size="sm" icon={Plus} onClick={() => setSubModal(pkg)}>
+                          Add Submission
+                        </Button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -914,6 +965,9 @@ export default function ProjectDetail() {
           hasRecords={
             (submissionStates[submissionKeyOf(project.id, subEdit.pkg.id, subEdit.submission.id)]?.records || [])
               .length > 0
+          }
+          stage1Date={
+            submissionStates[submissionKeyOf(project.id, subEdit.pkg.id, subEdit.submission.id)]?.completion?.[1] || ''
           }
           onClose={() => setSubEdit(null)}
           onSave={(payload) =>

@@ -14,10 +14,14 @@ import {
   makeReportRow,
   removeIssue,
   emptySheet,
+  carrySignatures,
 } from '../../models/outgoingRegister';
 import { Badge, Button } from '../ui';
 import FileActions, { ShareLinkButton } from '../FileActions';
 import { deleteOrphanedSingles } from '../../lib/drawingSplit';
+import { coveringIssue, issueFingerprint } from '../../lib/auditStatus';
+import { hasLiveSignature, logEntry, makeSignature, SLOTS, SLOT_LABELS, VOID_WARNING } from '../../lib/signing';
+import SignSlot from './SignOff';
 
 // ---------------------------------------------------------------------------
 // The Outgoing Register rendered as the controlled workbook's matrix: an issue
@@ -46,7 +50,8 @@ export default function OutgoingRegisterSheet({ project, sheetKey, packageName, 
   const role = useStore((s) => s.role);
   const getAuditDoc = useStore((s) => s.getAuditDoc);
   const loadAuditDoc = useStore((s) => s.loadAuditDoc);
-  const saveAuditDoc = useStore((s) => s.saveAuditDoc);
+  const mutateAuditDoc = useStore((s) => s.mutateAuditDoc);
+  const packagesDoc = useStore((s) => s.projectPackages[project.id]);
   const setAuditDirty = useStore((s) => s.setAuditDirty);
   const setAuditSaveHandler = useStore((s) => s.setAuditSaveHandler);
 
@@ -56,6 +61,7 @@ export default function OutgoingRegisterSheet({ project, sheetKey, packageName, 
   const [saving, setSaving] = useState(false);
   const [savedTick, setSavedTick] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [saveError, setSaveError] = useState('');
 
   const editable = can(role, ACTIONS.MANAGE);
   const isReport = sheetKey === REPORT_SHEET;
@@ -95,7 +101,7 @@ export default function OutgoingRegisterSheet({ project, sheetKey, packageName, 
     }));
     setDirty(true);
     setAuditDirty(true);
-    setAuditSaveHandler(() => save);
+    setAuditSaveHandler(save);
   };
 
   const confirm = useStore((st) => st.confirm);
@@ -141,8 +147,24 @@ export default function OutgoingRegisterSheet({ project, sheetKey, packageName, 
 
   const save = async () => {
     setSaving(true);
+    setSaveError('');
     try {
-      await saveAuditDoc(project.id, 'outgoing', docRef.current);
+      const before = savedRef.current;
+      const voided = Object.entries(before?.sheets || {}).some(([key, s]) =>
+        (s.issues || []).some((i) => {
+          const fp = issueFingerprint(before, key, i);
+          if (!hasLiveSignature(i.signatures, fp)) return false;
+          const now = docRef.current.sheets?.[key]?.issues?.find((x) => x.id === i.id);
+          return !now || issueFingerprint(docRef.current, key, now) !== fp;
+        })
+      );
+      if (voided) {
+        const ok = await confirm({ title: 'Save and void the signatures?', message: VOID_WARNING, confirmLabel: 'Save and void' });
+        if (!ok) return false;
+      }
+      const stored = await mutateAuditDoc(project.id, 'outgoing', (raw) => carrySignatures(docRef.current, raw));
+      docRef.current = normalizeRegister(stored);
+      setDoc(docRef.current);
       // Only after the register is safely written: a removed issue, row or
       // cleared sheet takes its single-drawing PDFs (and their links) with it.
       if (savedRef.current) await deleteOrphanedSingles(savedRef.current, docRef.current);
@@ -151,12 +173,59 @@ export default function OutgoingRegisterSheet({ project, sheetKey, packageName, 
       setAuditDirty(false);
       setSavedTick(true);
       setTimeout(() => setSavedTick(false), 2500);
+      return true;
+    } catch (e) {
+      setSaveError(`Not saved. Try again. · 未能儲存，請再試一次。(${e?.message || e})`);
+      return false;
     } finally {
       setSaving(false);
     }
   };
 
+  /** Sign or withdraw one slot of one issue, on top of the stored register. */
+  const signIssue = (issueId) => async (slot, sign, expected) => {
+    const { currentUser } = useStore.getState();
+    const find = (reg) => reg.sheets?.[sheetKey]?.issues?.find((i) => i.id === issueId);
+    const seen = issueFingerprint(docRef.current, sheetKey, find(docRef.current));
+    const next = await mutateAuditDoc(project.id, 'outgoing', (raw) => {
+      const cur = normalizeRegister(raw);
+      const issue = find(cur);
+      const fp = issueFingerprint(cur, sheetKey, issue);
+      if (!issue || (sign && fp !== seen)) {
+        throw new Error('The register was changed by someone else. Reload and check it before signing. · 登記表已被他人修改，請重新載入並核對後再簽。');
+      }
+      const signatures = { ...(issue.signatures || {}) };
+      const old = signatures[slot];
+      delete signatures[slot];
+      if (sign) signatures[slot] = makeSignature({ by: currentUser, role, expected, fp });
+      const target = cur.sheets[sheetKey];
+      return {
+        ...cur,
+        sheets: {
+          ...cur.sheets,
+          [sheetKey]: { ...target, issues: target.issues.map((i) => (i.id === issueId ? { ...i, signatures } : i)) },
+        },
+        signatureLog: [
+          ...(cur.signatureLog || []),
+          logEntry({ action: sign ? 'sign' : 'withdraw', target: `${sheetKey}/${issue.no}`, slot, by: currentUser, role, signature: signatures[slot] || old }),
+        ],
+      };
+    });
+    const reg = normalizeRegister(next);
+    savedRef.current = reg;
+    setDoc(reg);
+  };
+
   if (!loaded) return <p className="text-sm text-slate-500">Loading register…</p>;
+
+  // Issues that came from a submission are the ones to sign. A column typed by
+  // hand belongs to no submission, so no audit waits for it.
+  const linkedIssues = sheet.issues.filter((i) => i.source?.submissionId);
+  const submissionTitle = ({ packageId, submissionId }) => {
+    const pkg = packagesDoc?.packages?.find((p) => p.id === packageId);
+    const sub = packagesDoc?.submissions?.[packageId]?.find((s) => s.id === submissionId);
+    return `${pkg?.name || packageId} · ${sub?.name || submissionId}`;
+  };
 
   const pkgName = packageName || packages?.find((p) => p.type === sheetKey)?.name || sheetKey;
 
@@ -171,6 +240,7 @@ export default function OutgoingRegisterSheet({ project, sheetKey, packageName, 
         </div>
         {editable && (
           <div className="flex items-center gap-3">
+            {saveError && <span className="text-xs text-status-red">{saveError}</span>}
             {savedTick && (
               <span className="inline-flex items-center gap-1 text-xs font-semibold text-status-green">
                 <Check className="h-4 w-4" /> Saved
@@ -359,6 +429,53 @@ export default function OutgoingRegisterSheet({ project, sheetKey, packageName, 
           >
             <Plus className="h-3 w-3" /> Add row
           </button>
+        )}
+
+        {linkedIssues.length > 0 && (
+          <table className="mt-6 w-full min-w-[44rem] border-collapse text-[11px]">
+            <thead>
+              <tr>
+                <th className="w-44 border border-slate-400 px-2 py-1 text-left font-semibold">Sign-off per issue</th>
+                {SLOTS.map((s) => (
+                  <th key={s} className="border border-slate-400 px-2 py-1 text-left font-semibold">
+                    {SLOT_LABELS[s]}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {linkedIssues.map((i) => {
+                const cover = isReport ? coveringIssue(doc, i) : null;
+                return (
+                  <tr key={i.id} className="align-top">
+                    <td className="border border-slate-400 px-2 py-1.5">
+                      <strong>{i.no}</strong>
+                      <br />
+                      {submissionTitle(i.source)}
+                    </td>
+                    {cover ? (
+                      <td className="border border-slate-400 px-2 py-1.5 text-slate-500" colSpan={3}>
+                        Signed together with drawing issue {cover.no}, on its own sheet. · 與圖則 {cover.no} 一併簽署。
+                      </td>
+                    ) : (
+                      SLOTS.map((s) => (
+                        <td key={s} className="border border-slate-400 px-2 py-1.5">
+                          <SignSlot
+                            project={project}
+                            slot={s}
+                            signatures={i.signatures}
+                            fp={issueFingerprint(doc, sheetKey, i)}
+                            blocked={dirty ? 'Save your changes first. · 請先儲存改動。' : ''}
+                            onSign={signIssue(i.id)}
+                          />
+                        </td>
+                      ))
+                    )}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         )}
 
         {!editable && <p className="mt-4 text-[11px] text-slate-500">Read-only for your role.</p>}

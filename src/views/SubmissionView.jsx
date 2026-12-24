@@ -1,5 +1,5 @@
-import { useEffect, useState, lazy, Suspense } from 'react';
-import { useParams, Link, useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState, lazy, Suspense } from 'react';
+import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Lock,
   CheckCircle2,
@@ -27,6 +27,7 @@ import CommentThread from '../components/CommentThread';
 import DeadlineTracker from '../components/DeadlineTracker';
 import StageCompletion from '../components/StageCompletion';
 import AuthorityOutcome from '../components/AuthorityOutcome';
+import AuditReminder from '../components/AuditReminder';
 // Loaded on open. Same reason as the Approval Register: it reads uploaded PDFs,
 // so it drags pdf.js in with it.
 const OutgoingIssueModal = lazy(() => import('../components/OutgoingIssueModal'));
@@ -292,10 +293,23 @@ export default function SubmissionView() {
     loadPackages(projectId);
   }, [projectId, packageId, submissionId, loadSubmission, loadPackages]);
 
-  // Open on the earliest incomplete stage once state arrives.
+  // Open on the earliest incomplete stage once state arrives — or on the comment
+  // a Dashboard timeline link points at.
+  const [params] = useSearchParams();
+  const wantComment = params.get('comment');
   useEffect(() => {
-    if (state && activeStage === null) setActiveStage(currentStageOf(state));
-  }, [state, activeStage]);
+    if (!state || activeStage !== null) return;
+    const target = wantComment && state.records?.find((r) => r.id === wantComment);
+    setActiveStage(target?.stage || currentStageOf(state));
+  }, [state, activeStage, wantComment]);
+  const scrolledTo = useRef(null);
+  useEffect(() => {
+    if (!wantComment || scrolledTo.current === wantComment) return;
+    const el = document.getElementById(`comment-${wantComment}`);
+    if (!el) return;
+    scrolledTo.current = wantComment;
+    el.scrollIntoView({ block: 'start' });
+  });
 
   if (!project) {
     return <p className="text-sm text-slate-500">Project not found.</p>;
@@ -359,7 +373,7 @@ export default function SubmissionView() {
       body: `${pkg.name} · ${submission.name} — pre-filling from the Stage 1 incoming materials.`,
     });
     navigate(
-      `/project/${projectId}/audit?doc=dqp&pkg=${encodeURIComponent(`dc:${pkg.type}`)}&sub=${encodeURIComponent(
+      `/project/${projectId}/audit?doc=dqp&pkg=${encodeURIComponent(`dc:${pkg.type}:${submission.id}`)}&sub=${encodeURIComponent(
         submission.id
       )}`
     );
@@ -543,6 +557,7 @@ export default function SubmissionView() {
 
           {activeStage === STAGES.AUTHORITY && (
             <>
+              <AuditReminder project={project} pkg={pkg} submission={submission} state={state} />
               <IssuedVersionsPanel
                 records={records}
                 stage={STAGES.SUBMISSION}

@@ -172,8 +172,9 @@ export default function HelpTip({ topic, className }) {
         aria-label={`Help: ${entry.title[0]} ${entry.title[1]}`}
         aria-expanded={open}
         className={clsx(
-          'no-print inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full align-middle',
-          'text-slate-400 transition hover:text-brand focus-visible:text-brand',
+          // Drawn at 16px, clickable at 24px.
+          'no-print relative inline-flex h-4 w-4 shrink-0 before:absolute before:-inset-1 before:content-[""] items-center justify-center rounded-full align-middle',
+          'text-slate-500 transition hover:text-brand focus-visible:text-brand',
           open && 'text-brand',
           className
         )}

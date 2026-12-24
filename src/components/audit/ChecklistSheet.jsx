@@ -14,6 +14,9 @@ import {
   dropSheet,
 } from '../../models/checklist';
 import { signatoriesFor, backfillSignatories } from '../../lib/signatories';
+import { checklistFingerprint } from '../../lib/auditStatus';
+import { hasLiveSignature, logEntry, makeSignature, VOID_WARNING } from '../../lib/signing';
+import SignSlot from './SignOff';
 import PrintableSheet from './PrintableSheet';
 import { Badge, Button, EmptyState } from '../ui';
 import HelpTip from '../HelpTip';
@@ -35,7 +38,7 @@ export default function ChecklistSheet({ project, pkg, submissions = [], initial
   const role = useStore((s) => s.role);
   const getAuditDoc = useStore((s) => s.getAuditDoc);
   const loadAuditDoc = useStore((s) => s.loadAuditDoc);
-  const saveAuditDoc = useStore((s) => s.saveAuditDoc);
+  const mutateAuditDoc = useStore((s) => s.mutateAuditDoc);
   const setAuditDirty = useStore((s) => s.setAuditDirty);
   const setAuditSaveHandler = useStore((s) => s.setAuditSaveHandler);
   const pushNotification = useStore((s) => s.pushNotification);
@@ -52,6 +55,7 @@ export default function ChecklistSheet({ project, pkg, submissions = [], initial
   const [saving, setSaving] = useState(false);
   const [savedTick, setSavedTick] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [saveError, setSaveError] = useState('');
 
   const editable = can(role, ACTIONS.MANAGE);
   const isAdmin = role === ROLES.ADMIN;
@@ -116,17 +120,18 @@ export default function ChecklistSheet({ project, pkg, submissions = [], initial
     const ok = await confirm({
       title: 'Reset this checklist?',
       message:
-        'Every answer on this submission’s checklist is cleared and the sheet rebuilds from the blank template. Other submissions are untouched. This is written immediately.',
+        'Every answer on this submission’s checklist is cleared and the sheet rebuilds from the blank template. Other submissions are untouched. Any signatures on it go too. This is written immediately.',
       confirmLabel: 'Reset checklist',
     });
     if (!ok) return;
     setSaving(true);
     try {
-      const next = dropSheet(docRef.current, pkgType, active);
-      await saveAuditDoc(project.id, 'checklist', next);
+      const next = await mutateAuditDoc(project.id, 'checklist', (raw) => dropSheet(normalizeChecklists(raw), pkgType, active));
       setDoc(normalizeChecklists(next));
       setDirty(false);
       setAuditDirty(false);
+    } catch (e) {
+      setSaveError(`Not reset. · 未能重設。(${e?.message || e})`);
     } finally {
       setSaving(false);
     }
@@ -134,23 +139,67 @@ export default function ChecklistSheet({ project, pkg, submissions = [], initial
 
   const save = async () => {
     setSaving(true);
+    setSaveError('');
     try {
-      const next = putSheet(docRef.current, pkgType, active, sheetRef.current);
-      await saveAuditDoc(project.id, 'checklist', next);
+      const before = getSheet(docRef.current, pkgType, active);
+      const live = before && hasLiveSignature(before.signatures, checklistFingerprint(before));
+      if (live && checklistFingerprint(sheetRef.current) !== checklistFingerprint(before)) {
+        const ok = await confirm({ title: 'Save and void the signatures?', message: VOID_WARNING, confirmLabel: 'Save and void' });
+        if (!ok) return false;
+      }
+      // On top of the stored document, keeping whatever has been signed since
+      // this page was opened.
+      const next = await mutateAuditDoc(project.id, 'checklist', (raw) => {
+        const cur = normalizeChecklists(raw);
+        const signatures = getSheet(cur, pkgType, active)?.signatures;
+        return putSheet(cur, pkgType, active, { ...sheetRef.current, ...(signatures ? { signatures } : {}) });
+      });
       setDoc(normalizeChecklists(next));
       setDirty(false);
       setAuditDirty(false);
       setSavedTick(true);
       setTimeout(() => setSavedTick(false), 2500);
+      return true;
+    } catch (e) {
+      pushNotification({ kind: 'system', title: 'Not saved', body: e?.message || String(e) });
+      setSaveError('Not saved — nothing was stored. Try again. · 未能儲存，請再試一次。');
+      return false;
     } finally {
       setSaving(false);
     }
   };
 
+  /** Sign or withdraw one slot, on top of the stored document. */
+  const signSlot = async (slot, sign, expected) => {
+    const { currentUser } = useStore.getState();
+    const seen = checklistFingerprint(getSheet(docRef.current, pkgType, active));
+    const next = await mutateAuditDoc(project.id, 'checklist', (raw) => {
+      const cur = normalizeChecklists(raw);
+      const stored = getSheet(cur, pkgType, active);
+      const fp = checklistFingerprint(stored);
+      if (!stored || (sign && fp !== seen)) {
+        throw new Error('This document was changed by someone else. Reload and check it before signing. · 文件已被他人修改，請重新載入並核對後再簽。');
+      }
+      const signatures = { ...(stored.signatures || {}) };
+      const old = signatures[slot];
+      delete signatures[slot];
+      if (sign) signatures[slot] = makeSignature({ by: currentUser, role, expected, fp });
+      return {
+        ...cur,
+        sheets: { ...cur.sheets, [pkgType]: { ...cur.sheets[pkgType], [active]: { ...stored, signatures } } },
+        signatureLog: [
+          ...(cur.signatureLog || []),
+          logEntry({ action: sign ? 'sign' : 'withdraw', target: `${pkgType}/${active}`, slot, by: currentUser, role, signature: signatures[slot] || old }),
+        ],
+      };
+    });
+    setDoc(normalizeChecklists(next));
+  };
+
   const touch = () => {
     setDirty(true);
     setAuditDirty(true);
-    setAuditSaveHandler(() => save);
+    setAuditSaveHandler(save);
   };
   const setTick = (id, v) => {
     setSheet((s) => ({ ...s, ticks: { ...s.ticks, [id]: v } }));
@@ -186,6 +235,13 @@ export default function ChecklistSheet({ project, pkg, submissions = [], initial
   if (!loaded || !sheet) return <p className="text-sm text-slate-500">Loading checklist…</p>;
 
   const dis = !editable;
+  const savedSheet = getSheet(doc, pkgType, active);
+  const savedFp = checklistFingerprint(savedSheet);
+  const signBlocked = !savedSheet?.savedAt
+    ? 'Save this sheet first. · 請先儲存。'
+    : dirty
+      ? 'Save your changes first. · 請先儲存改動。'
+      : '';
   const savedAlready = !!getSheet(doc, pkgType, active)?.savedAt;
 
   return (
@@ -225,6 +281,7 @@ export default function ChecklistSheet({ project, pkg, submissions = [], initial
               Reset
             </Button>
           )}
+          {saveError && <span className="text-xs text-status-red">{saveError}</span>}
           {editable && (
             <Button size="sm" icon={saving ? Loader2 : Save} disabled={saving} onClick={save}>
               {saving ? 'Saving…' : 'Save'}
@@ -359,22 +416,32 @@ export default function ChecklistSheet({ project, pkg, submissions = [], initial
             })}
           </div>
 
-          <div className="mt-8 flex flex-wrap items-end gap-6 border-t border-slate-300 pt-4 text-[12px]">
-            <HelpTip topic="signatories" className="self-center" />
+          <div className="mt-8 grid grid-cols-[auto_1fr_1fr_1fr] gap-4 border-t border-slate-300 pt-4 text-[12px]">
+            <HelpTip topic="signatories" />
             {[
-              ['Prepared by :', 'preparedBy'],
-              ['Checked by :', 'checkedBy'],
-              ['Approved by :', 'approvedBy'],
-            ].map(([label, key]) => (
-              <span key={key} className="flex items-end gap-2">
-                {label}
+              ['Prepared by :', 'preparedBy', 'prepared'],
+              ['Checked by :', 'checkedBy', 'checked'],
+              ['Approved by :', 'approvedBy', 'approved'],
+            ].map(([label, key, slot]) => (
+              <div key={key} className="space-y-1.5">
+                <p>{label}</p>
                 <input
-                  className="w-36 border-b border-slate-300 bg-sky-50 px-1.5 py-0.5 text-[12px] outline-none focus:border-brand"
+                  className="w-full border-b border-slate-300 bg-sky-50 px-1.5 py-0.5 text-[12px] outline-none focus:border-brand"
                   value={sheet.footer?.[key] || ''}
                   disabled={dis}
                   onChange={(e) => setFooter({ [key]: e.target.value })}
                 />
-              </span>
+                <SignSlot
+                  project={project}
+                  slot={slot}
+                  label={label.replace(' :', '')}
+                  signatures={savedSheet?.signatures}
+                  fp={savedFp}
+                  blocked={signBlocked}
+                  printedName={sheet.footer?.[key]}
+                  onSign={signSlot}
+                />
+              </div>
             ))}
           </div>
           <p className="mt-4 text-[11px] text-slate-500">{project.companyNameEnglish || ''}</p>

@@ -294,6 +294,25 @@ function clearColumn(rows, issueId) {
     .filter((r) => Object.keys(r.cells).length > 0);
 }
 
+/**
+ * Bring over the signatures stored since this copy of the register was read,
+ * so saving an older copy cannot erase what somebody signed in the meantime.
+ */
+export function carrySignatures(local, stored) {
+  const sheets = {};
+  Object.entries(local.sheets || {}).forEach(([key, sheet]) => {
+    const theirs = stored?.sheets?.[key]?.issues || [];
+    sheets[key] = {
+      ...sheet,
+      issues: (sheet.issues || []).map((i) => {
+        const match = theirs.find((x) => x.id === i.id);
+        return match ? { ...i, signatures: match.signatures || {} } : i;
+      }),
+    };
+  });
+  return { ...local, sheets, signatureLog: stored?.signatureLog || local.signatureLog || [] };
+}
+
 export function applyIssue(sheet, sheetKey, { date, source, file, entries }) {
   const base = sheet || emptySheet();
   const issue = makeIssue({ no: nextIssueNo(base, sheetKey), date, source, file });

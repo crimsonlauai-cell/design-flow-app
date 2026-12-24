@@ -1,4 +1,4 @@
-import { todayISO } from '../lib/dates';
+import { localDateOf, todayISO } from '../lib/dates';
 
 // ---------------------------------------------------------------------------
 // Domain schema for the Submission Lifecycle & SLA platform.
@@ -251,7 +251,7 @@ export const mailMeta = (m) => ({
   format: m.format || '',
 });
 
-export function createCommentRecord({ author, role, stage, source, channel, content, linkedVersion, attachments, authority, mail }) {
+export function createCommentRecord({ author, role, stage, source, channel, content, linkedVersion, attachments, authority, mail, issueDate }) {
   return {
     ...envelope(RECORD_TYPES.COMMENT, { author, role }),
     stage,
@@ -261,13 +261,16 @@ export function createCommentRecord({ author, role, stage, source, channel, cont
     content,
     linkedVersion: linkedVersion || null, // version this comment targets
     attachments: attachments || [],
+    // The day the commenter ISSUED it, which the user may correct. `timestamp`
+    // is when it was entered here, and never changes (SCL, 2026-12-25).
+    issueDate: issueDate || todayISO(),
     resolved: false,
     // Entered from an email (SCL, 2026-12-23): its headers, for the duplicate check.
     ...(mail ? { mail } : {}),
   };
 }
 
-export function createReplyRecord({ author, role, stage, commentId, content, linkedVersion, attachments, mail }) {
+export function createReplyRecord({ author, role, stage, commentId, content, linkedVersion, attachments, mail, replyDate }) {
   return {
     ...envelope(RECORD_TYPES.REPLY, { author, role }),
     stage,
@@ -275,9 +278,17 @@ export function createReplyRecord({ author, role, stage, commentId, content, lin
     content,
     linkedVersion: linkedVersion || null,
     attachments: attachments || [],
+    replyDate: replyDate || todayISO(), // the day the reply was made; correctable
     ...(mail ? { mail } : {}), // entered from an email: its headers, for the duplicate check
   };
 }
+
+/**
+ * The day a comment was issued or a reply made. Entries from before the date
+ * fields existed fall back to the email's own date, then to the entry date.
+ */
+export const entryDate = (r) =>
+  r?.issueDate || r?.replyDate || localDateOf(r?.mail?.sentAt) || localDateOf(r?.timestamp);
 
 export function createCompletionRecord({ author, role, stage, date, note, status }) {
   return {

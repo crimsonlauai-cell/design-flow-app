@@ -43,6 +43,8 @@ body {
     outline: 2px solid theme('colors.brand.DEFAULT');
     outline-offset: 2px;
     border-radius: 0.25rem;
+    /* Clear of the sticky header when tabbing back up the page. */
+    scroll-margin-top: 7rem;
   }
 
   /* Honour the OS "reduce motion" setting rather than animating regardless. */

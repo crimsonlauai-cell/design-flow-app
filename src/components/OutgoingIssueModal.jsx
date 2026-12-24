@@ -14,6 +14,7 @@ import {
   issuesForSubmission,
   replaceIssue,
   replaceReportIssue,
+  carrySignatures,
   nextIssueNo,
   prefixFor,
   abbrevFor,
@@ -24,6 +25,8 @@ import { Badge, Button, Input, Modal } from './ui';
 import HelpTip from './HelpTip';
 import { RegisterPeek, RegisterPeekButton, PagePreview, PagePreviewButton, StartReading } from './ReadCheckTools';
 import { WAIT, NOTHING_YET } from '../lib/aiConfirm';
+import { issueFingerprint, signableIssues } from '../lib/auditStatus';
+import { hasLiveSignature, VOID_WARNING } from '../lib/signing';
 
 // ---------------------------------------------------------------------------
 // Completing Stage 2 means the package went OUT to the authority, which is
@@ -71,7 +74,8 @@ function Row({ children, onRemove, flag }) {
 
 export default function OutgoingIssueModal({ project, pkg, submission, records, onClose, onSaved }) {
   const loadAuditDoc = useStore((s) => s.loadAuditDoc);
-  const saveAuditDoc = useStore((s) => s.saveAuditDoc);
+  const mutateAuditDoc = useStore((s) => s.mutateAuditDoc);
+  const confirm = useStore((s) => s.confirm);
   const pushNotification = useStore((s) => s.pushNotification);
 
   const dwgRec = latestIssued(records, DOC_TYPES.DRAWINGS);
@@ -260,6 +264,17 @@ export default function OutgoingIssueModal({ project, pkg, submission, records, 
   const canSave = (willWriteDrawings || willWriteReport) && choicesMade && !saving && started && !reading;
 
   const save = async () => {
+    // Overwriting a signed issue voids its signatures. So does changing the
+    // report filed with a signed drawing issue, and so do first drawings where
+    // only the report was signed until now. Ask before anything is touched.
+    const signed = signableIssues(register, pkg, submission.id).some(({ sheetKey: k, issue }) => {
+      const touched =
+        k === REPORT_SHEET
+          ? willWriteDrawings || (willWriteReport && issue.id === rptChoice)
+          : willWriteReport || (willWriteDrawings && issue.id === dwgChoice);
+      return touched && hasLiveSignature(issue.signatures, issueFingerprint(register, k, issue));
+    });
+    if (signed && !(await confirm({ title: 'Save and void the signatures?', message: VOID_WARNING, confirmLabel: 'Save and void' }))) return;
     setSaving(true);
     let uploaded = []; // single-drawing files made by this save, taken back if it fails
     try {
@@ -319,7 +334,7 @@ export default function OutgoingIssueModal({ project, pkg, submission, records, 
         });
       }
 
-      await saveAuditDoc(project.id, 'outgoing', next);
+      await mutateAuditDoc(project.id, 'outgoing', (raw) => carrySignatures(next, raw));
       // Any single drawings the old version of an overwritten issue still had.
       await deleteOrphanedSingles(register, next);
       const verb = (choice) => (choice === 'new' ? 'added as' : 'overwrote');

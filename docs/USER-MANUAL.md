@@ -103,16 +103,27 @@ ISO 9001 審核文件。
 
 ## 4. Dashboard
 
-四個指標，全部由記錄流即時推導，唔係人手輸入：
+所有數字同日期都由記錄流即時推導，唔係人手輸入。由上到下：
 
-- **Active Projects** —— 進行中嘅項目數，下面顯示追蹤緊幾多條 submission
-- **Concluded Submissions** —— 到咗終局嘅 submission 數，下面分開顯示其中幾多條係 approved、幾多條仲行緊
-- **Monthly Throughput** —— 由第一條完結嘅 submission 計起，平均每月完結幾多條
-- **Overdue** —— 超咗法定期限嘅數目
+1. **三個數字**（撳落去會展開背後嗰張清單）
+   - **Running Projects** —— 未標記「已完成」嘅項目
+   - **Running Submissions** —— 未有最終結果嘅 submission，分 Stage 1／2／3
+   - **Overdue** —— 超咗法定期限嘅 submission，撳開列明係邊份、遲幾多日
+2. **ISO audit not completed** —— 已經入則但審核文件未簽好嘅 submission，逐份文件列明欠乜，撳入去直達。全部做齊就唔會出現。Design Team、Management、System Admin 見到。
+3. **Projects** —— 一個項目一行，撳開睇佢啲 submission 同所處階段。已完成嘅項目排最後。
+4. **Timeline** —— 時間軸，見下面
+5. **Concluded Submissions** —— 每月／每年完結幾多份
 
-下面係項目卡，顯示完成度、package 數、逾期數。
+> 留意 **Concluded ≠ Approved**。一條被拒嘅 submission 一樣算 concluded。
 
-> 留意 **Concluded ≠ Approved**。一條被拒嘅 submission 一樣算 concluded。想知有幾多真係批咗，睇 Concluded 卡下面嗰行「X approved」。
+### 時間軸
+
+每份 submission 一行，三種深淺紫色代表 Stage 1／2／3，紅線係今日。預設只顯示進行中嘅，撳 **All** 睇埋已完結嘅。
+
+- 撳項目名可以摺埋或者展開；多過 5 個項目會自動摺埋
+- 撳 submission 會喺下面多一行：實心點係意見、圓圈係第一次回覆、橙色係未回覆。撳個點直達嗰條意見
+- 太近嘅點會合併，顯示數量。指住任何一條 bar 或者點都會顯示日期
+- **Stage 1 由 Start Date 起計。** 未填嘅話只會喺 Stage 1 完成嗰日畫一格，可以喺項目頁撳 Edit 補填
 
 ---
 
@@ -128,6 +139,17 @@ ISO 9001 審核文件。
 
 右上角 **ISO 9001 Audit** 掣入審核文件頁。
 
+### 標記項目已完成
+
+右上角 **ISO 9001 Audit** 旁邊有 **Mark Project Completed**（Design Team 同 Admin 先見到）。兩個條件都符合先撳得：
+
+1. 每份 submission 都有 Stage 3 結果（批准、不批准、撤回都算）
+2. 每份所需嘅審核文件都齊三個簽名
+
+未符合嘅話，撳「items outstanding」會逐項列明欠乜，撳入去直達。撳咗之後要確認兩次，第二次要打項目編號。
+
+完成咗嘅項目會排到 Dashboard 最後，唔計入運作中，亦唔可以再加 package 或 submission。撳 **Reopen** 就可以重新開啟。邊個、幾時完成或者重新開啟都有記錄。
+
 ### 加 Package
 
 揀 scope of works。揀「Others」要自己填名。
@@ -138,7 +160,8 @@ ISO 9001 審核文件。
 - **Attempt** —— 第幾次試同一個號碼
 - **Major Amendment** —— 剔咗會將法定審批期由 1 個月延長到 2 個月
 - **External Designer Engaged** —— 呢次用外判設計師／顧問，填佢個名
-- **三個目標日期** —— Draft、External、Authority，必須順時序，唔啱會鎖住 Create 掣
+- **Start Date** —— 設計工作開始嗰日，預設今日，可以改。Dashboard 時間軸用嚟計 Stage 1
+- **兩個目標日期** —— Draft Design Completion 同 Target Approval，必須順時序，唔啱會鎖住 Create 掣
 
 ---
 
@@ -158,6 +181,10 @@ ISO 9001 審核文件。
 | **Submission Design** | 準備發畀顧問嗰一版，版本 `SD1`、`SD2`… |
 
 完成 Stage 1 = 填「Date sent out to Consultant」。
+
+#### 意見發出日期同回覆日期
+
+每條留言有 **Comment Issue Date**（對方**發出**意見嗰日），每個回覆有 **Reply Date**。兩個都預設今日，唔係即日輸入就要改返真正日期。電郵匯入會自動填電郵日期。唔可以揀未來日期；事後撳 Edit 都改得到。系統另外會保留實際輸入嘅時間。
 
 #### 留言同回覆嘅 Email 分頁（Internal Review／External Review／Authority Comments）
 
@@ -340,7 +367,18 @@ BD 設計提交檢查表。**只有 Foundation、Pile Cap、ELS 三類先會有*
 | Checked by / Reviewed by | Lau Shing Chi (Crimson) |
 | Approved by | Kin Wing 項目：Wai Hon Man；DrilTech 項目：Lam Hoi Fan (James) |
 
-每份文件都留咗實體簽名位置。
+### 簽署
+
+**有名唔等於簽咗。** 姓名係系統自動填嘅，每位簽署人要自己撳 **Sign**，系統會記低邊個、幾時簽。
+
+- 要先 Save 先簽得。**簽咗之後如果改內容，嗰份文件嘅簽署會失效**，要重新簽；Save 之前會先警告
+- 代人簽會先問你，並記錄為「由 A 代 B 簽」
+- 簽錯可以撳 **Withdraw**，取消記錄會保留
+- Checklist 同 Design Change 每份 submission 簽一次；**Outgoing Register 按每次 issue 簽**，圖則 issue 嘅簽署已經包埋同一份 submission 嘅報告
+- Foundation、Pile Cap、ELS 要簽三份；其他 package 只簽 Outgoing Register
+- 入則之後，三份嘅 **Prepared By** 未簽齊，Dashboard 同 Stage 3 頁都會提醒
+
+UAT 之前未有真正登入，暫時按角色決定邊個簽得：Prepared 係 Design Team；Checked／Reviewed 係 Design Team 或 Management；Approved 係 Management。System Admin 全部都得。
 
 ### 淺藍色底 = 可以改
 

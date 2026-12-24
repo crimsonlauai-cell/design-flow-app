@@ -17,6 +17,7 @@ import {
   STAGES,
   createCommentRecord,
   createReplyRecord,
+  entryDate,
 } from '../models/schema';
 import { useStore } from '../store/useStore';
 import { uploadDocument, openDocument, canPreview } from '../lib/upload';
@@ -27,6 +28,7 @@ import ChannelPicker, { CHANNELS, CHANNEL_OTHERS, resolveChannel } from './Chann
 import { companyNameFor } from '../lib/companyLookup';
 import { ShareLinkButton } from './FileActions';
 import MailToThread from './MailToThread';
+import { localDateOf, todayISO } from '../lib/dates';
 
 // Sentinel for the free-text "Others" source option (Stage 2 External Review).
 const OTHERS = 'Others';
@@ -210,6 +212,41 @@ function EntryTabs({ tab, onTab, disabled }) {
   );
 }
 
+/** 25/12/2026, without a time: these are calendar days, not instants. */
+const showDay = (iso) => String(iso || '').split('-').reverse().join('/');
+
+/**
+ * What is wrong with a comment or reply date. An `error` blocks Save; a `note`
+ * only points something out, because back-entered records can be genuinely odd.
+ */
+function dateProblem(date, commentDate) {
+  if (!date) return { error: 'Choose a date. · 請揀日期。' };
+  if (date > todayISO()) return { error: 'The date cannot be in the future. · 日期不可遲於今日。' };
+  if (commentDate && date < commentDate)
+    return { note: `This is earlier than the comment (${showDay(commentDate)}). · 早於意見發出日期，請核對。` };
+  return {};
+}
+
+/** Comment Issue Date / Reply Date. Defaults to today; the user may correct it. */
+function EntryDate({ kind, value, onChange, commentDate, disabled }) {
+  const { error, note } = dateProblem(value, commentDate);
+  return (
+    <div>
+      <Input
+        label={kind === 'reply' ? 'Reply Date · 回覆日期' : 'Comment Issue Date · 意見發出日期'}
+        type="date"
+        max={todayISO()}
+        value={value}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      {(error || note) && (
+        <p className={`mt-1 text-xs ${error ? 'text-red-700' : 'text-amber-700'}`}>{error || note}</p>
+      )}
+    </div>
+  );
+}
+
 function ReplyForm({ project, pkg, submission, stage, comment, versionOptions, records = [], onDone }) {
   const role = useStore((s) => s.role);
   const currentUser = useStore((s) => s.currentUser);
@@ -224,9 +261,10 @@ function ReplyForm({ project, pkg, submission, stage, comment, versionOptions, r
   const [mailFiles, setMailFiles] = useState([]); // the mail + kept attachments (Email tab)
   const [mail, setMail] = useState(null); // its headers, kept on the record
   const [blocked, setBlocked] = useState(false); // a duplicate mail not yet overridden
+  const [date, setDate] = useState(todayISO); // the day it happened, not the day it was entered
 
   const save = async () => {
-    if (!content.trim()) return;
+    if (!content.trim() || dateProblem(date).error) return;
     setBusy(true);
     setError('');
     try {
@@ -253,6 +291,7 @@ function ReplyForm({ project, pkg, submission, stage, comment, versionOptions, r
           role,
           stage,
           commentId: comment.id,
+          replyDate: date,
           content: content.trim(),
           linkedVersion: linkedVersion || null,
           attachments,
@@ -264,6 +303,7 @@ function ReplyForm({ project, pkg, submission, stage, comment, versionOptions, r
       setMailFiles([]);
       setMail(null);
       setBlocked(false);
+      setDate(todayISO());
       setTab('manual');
       onDone?.();
     } catch (e) {
@@ -287,6 +327,7 @@ function ReplyForm({ project, pkg, submission, stage, comment, versionOptions, r
             setMailFiles([]);
             setMail(null);
             setBlocked(false);
+            setDate(todayISO());
           }
         }}
       />
@@ -301,6 +342,7 @@ function ReplyForm({ project, pkg, submission, stage, comment, versionOptions, r
           onResult={(r) => {
             setMail(r?.mail || null);
             if (r) setContent(r.content);
+            setDate(localDateOf(r?.mail?.sentAt) || todayISO());
           }}
         />
       )}
@@ -310,6 +352,9 @@ function ReplyForm({ project, pkg, submission, stage, comment, versionOptions, r
         value={content}
         onChange={(e) => setContent(e.target.value)}
       />
+      <div className="mt-2 max-w-xs">
+        <EntryDate kind="reply" value={date} onChange={setDate} commentDate={entryDate(comment)} disabled={busy} />
+      </div>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <select
@@ -326,7 +371,7 @@ function ReplyForm({ project, pkg, submission, stage, comment, versionOptions, r
           </select>
           <AttachButton onPick={(picked) => setFiles((a) => [...a, ...picked])} busy={busy} />
         </div>
-        <Button size="sm" icon={busy ? Loader2 : Save} disabled={!content.trim() || busy || (tab === 'email' && blocked)} onClick={save}>
+        <Button size="sm" icon={busy ? Loader2 : Save} disabled={!content.trim() || !!dateProblem(date).error || busy || (tab === 'email' && blocked)} onClick={save}>
           {busy ? 'Saving…' : 'Save Reply'}
         </Button>
       </div>
@@ -370,11 +415,14 @@ function CommentForm({ project, pkg, submission, stage, sources, versionOptions,
   const [mailFiles, setMailFiles] = useState([]); // the mail + kept attachments (Email tab)
   const [mail, setMail] = useState(null); // its headers, kept on the record
   const [blocked, setBlocked] = useState(false); // a duplicate mail not yet overridden
+  const [date, setDate] = useState(todayISO); // the day it happened, not the day it was entered
   const [mustPick, setMustPick] = useState(false); // the AI could not tell who it is from
 
   // Fill the form from the email the AI read (SCL, 2026-12-23).
   const takeMail = (r) => {
     setMail(r?.mail || null);
+    // The day they sent it, not the day it is being filed.
+    setDate(localDateOf(r?.mail?.sentAt) || todayISO());
     if (!r) {
       setMustPick(false);
       return;
@@ -401,7 +449,7 @@ function CommentForm({ project, pkg, submission, stage, sources, versionOptions,
       ? otherSource.trim()
       : source || (optionalDept ? 'Internal' : '');
   const channelReady = !showChannel || channel !== CHANNEL_OTHERS || otherChannel.trim().length > 0;
-  const canSubmit = content.trim() && effectiveSource && channelReady && !busy && !(tab === 'email' && blocked);
+  const canSubmit = content.trim() && effectiveSource && channelReady && !dateProblem(date).error && !busy && !(tab === 'email' && blocked);
 
   const save = async () => {
     if (!content.trim() || !effectiveSource) return;
@@ -431,6 +479,7 @@ function CommentForm({ project, pkg, submission, stage, sources, versionOptions,
           role,
           stage,
           source: effectiveSource,
+          issueDate: date,
           authority: stage === STAGES.AUTHORITY ? effectiveSource : null,
           channel: showChannel ? resolveChannel(channel, otherChannel) : '',
           content: content.trim(),
@@ -453,6 +502,7 @@ function CommentForm({ project, pkg, submission, stage, sources, versionOptions,
       setMail(null);
       setBlocked(false);
       setMustPick(false);
+      setDate(todayISO());
       setTab('manual');
       onDone?.();
     } catch (e) {
@@ -476,6 +526,7 @@ function CommentForm({ project, pkg, submission, stage, sources, versionOptions,
             setMailFiles([]);
             setMail(null);
             setBlocked(false);
+            setDate(todayISO());
           }
         }}
       />
@@ -553,6 +604,7 @@ function CommentForm({ project, pkg, submission, stage, sources, versionOptions,
           value={linkedVersion}
           onChange={(e) => setLinkedVersion(e.target.value)}
         />
+        <EntryDate kind="comment" value={date} onChange={setDate} disabled={busy} />
       </div>
       <TextArea
         className="mt-3"
@@ -579,7 +631,8 @@ function CommentForm({ project, pkg, submission, stage, sources, versionOptions,
         </p>
       )}
       <p className="mt-2 text-xs text-slate-500">
-        Nothing is uploaded or stored until you save. The comment is timestamped when saved.
+        Nothing is uploaded or stored until you save. The date above is the day the comment was issued; when
+        it was entered here is recorded separately.
       </p>
     </div>
   );
@@ -605,7 +658,7 @@ export default function CommentThread({
   const pushNotification = useStore((s) => s.pushNotification);
   const confirm = useStore((s) => s.confirm);
   const [showForm, setShowForm] = useState(false);
-  const [editing, setEditing] = useState(null); // { id, content } — comment or reply
+  const [editing, setEditing] = useState(null); // { id, kind, content, date } — comment or reply
   const [attachBusy, setAttachBusy] = useState(null); // record id being attached to
 
   const sourceList = sources || defaultSources(stage);
@@ -613,7 +666,10 @@ export default function CommentThread({
   const allowReply = can(role, ACTIONS.REPLY, { stage });
 
   const saveEdit = async () => {
-    await updateRecord(project.id, pkg.id, submission.id, editing.id, { content: editing.content.trim() });
+    await updateRecord(project.id, pkg.id, submission.id, editing.id, {
+      content: editing.content.trim(),
+      [editing.kind === 'reply' ? 'replyDate' : 'issueDate']: editing.date,
+    });
     setEditing(null);
   };
   const remove = (id) => deleteRecord(project.id, pkg.id, submission.id, id);
@@ -734,7 +790,7 @@ export default function CommentThread({
           {comments.map((c, i) => {
             const replies = repliesByComment[c.id] || [];
             return (
-              <li key={c.id} className="rounded-xl border border-white/70 bg-white/50 p-4">
+              <li key={c.id} id={`comment-${c.id}`} className="scroll-mt-28 rounded-xl border border-white/70 bg-white/50 p-4">
                 <div className="flex flex-wrap items-center gap-2">
                   {/* Oldest comment is #01 so the number never shifts. */}
                   <span className="text-xs font-bold tabular-nums text-slate-500">
@@ -744,12 +800,15 @@ export default function CommentThread({
                   {c.channel && <Badge tone="slate">via {c.channel}</Badge>}
                   {c.linkedVersion && <Badge tone="slate">vs {versionBadge(c.linkedVersion)}</Badge>}
                   <Badge tone={replies.length ? 'green' : 'amber'}>{replies.length ? 'Answered' : 'Open'}</Badge>
-                  <span className="ml-auto text-[11px] text-slate-500">
-                    {new Date(c.timestamp).toLocaleString('en-GB')}
+                  <span
+                    className="ml-auto text-[11px] text-slate-500"
+                    title={`Recorded here ${new Date(c.timestamp).toLocaleString('en-GB')}`}
+                  >
+                    Issued {showDay(entryDate(c))}
                   </span>
                   {canChangeRecord(role, currentUser, c) && (
                     <RecordActions
-                      onEdit={() => setEditing({ id: c.id, content: c.content })}
+                      onEdit={() => setEditing({ id: c.id, kind: 'comment', content: c.content, date: entryDate(c) })}
                       onDelete={() => remove(c.id)}
                     />
                   )}
@@ -762,11 +821,14 @@ export default function CommentThread({
                       value={editing.content}
                       onChange={(e) => setEditing({ ...editing, content: e.target.value })}
                     />
+                    <div className="max-w-xs">
+                      <EntryDate kind="comment" value={editing.date} onChange={(date) => setEditing({ ...editing, date })} />
+                    </div>
                     <div className="flex justify-end gap-2">
                       <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>
                         Cancel
                       </Button>
-                      <Button size="sm" icon={Save} disabled={!editing.content.trim()} onClick={saveEdit}>
+                      <Button size="sm" icon={Save} disabled={!editing.content.trim() || !!dateProblem(editing.date).error} onClick={saveEdit}>
                         Save
                       </Button>
                     </div>
@@ -775,7 +837,8 @@ export default function CommentThread({
                   <p className="mt-2 whitespace-pre-wrap break-words text-sm text-slate-700">{c.content}</p>
                 )}
                 <p className="mt-1 text-[11px] text-slate-500">
-                  {c.author} ({c.role}){c.editedAt && ' · (edited)'}
+                  Recorded {new Date(c.timestamp).toLocaleString('en-GB')} by {c.author} ({c.role})
+                  {c.editedAt && ' · (edited)'}
                 </p>
                 <AttachmentChips
                   attachments={c.attachments}
@@ -794,12 +857,12 @@ export default function CommentThread({
                         <span className="text-xs font-semibold text-slate-700">{r.author}</span>
                         {r.linkedVersion && <Badge tone="slate">{versionBadge(r.linkedVersion)}</Badge>}
                         <span className="ml-auto text-[11px] text-slate-500">
-                          {new Date(r.timestamp).toLocaleString('en-GB')}
+                          Replied {showDay(entryDate(r))} · recorded {new Date(r.timestamp).toLocaleString('en-GB')}
                           {r.editedAt && ' · (edited)'}
                         </span>
                         {canChangeRecord(role, currentUser, r) && (
                           <RecordActions
-                            onEdit={() => setEditing({ id: r.id, content: r.content })}
+                            onEdit={() => setEditing({ id: r.id, kind: 'reply', content: r.content, date: entryDate(r) })}
                             onDelete={() => remove(r.id)}
                           />
                         )}
@@ -811,11 +874,19 @@ export default function CommentThread({
                             value={editing.content}
                             onChange={(e) => setEditing({ ...editing, content: e.target.value })}
                           />
+                          <div className="max-w-xs">
+                            <EntryDate
+                              kind="reply"
+                              value={editing.date}
+                              onChange={(date) => setEditing({ ...editing, date })}
+                              commentDate={entryDate(c)}
+                            />
+                          </div>
                           <div className="flex justify-end gap-2">
                             <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>
                               Cancel
                             </Button>
-                            <Button size="sm" icon={Save} disabled={!editing.content.trim()} onClick={saveEdit}>
+                            <Button size="sm" icon={Save} disabled={!editing.content.trim() || !!dateProblem(editing.date).error} onClick={saveEdit}>
                               Save
                             </Button>
                           </div>

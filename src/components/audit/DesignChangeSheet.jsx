@@ -39,6 +39,9 @@ import PrintableSheet from './PrintableSheet';
 import HelpTip from '../HelpTip';
 import { ShareLinkButton } from '../FileActions';
 import { confirmMaterialsRead } from '../../lib/aiConfirm';
+import { designChangeFingerprint } from '../../lib/auditStatus';
+import { hasLiveSignature, logEntry, makeSignature, VOID_WARNING } from '../../lib/signing';
+import SignSlot from './SignOff';
 
 // ---------------------------------------------------------------------------
 // Design Quality Plan — Design Change page, one per submission. Says WHY the
@@ -79,8 +82,9 @@ export default function DesignChangeSheet({ project, pkg, submission, pageNo, pa
   const role = useStore((s) => s.role);
   const getAuditDoc = useStore((s) => s.getAuditDoc);
   const loadAuditDoc = useStore((s) => s.loadAuditDoc);
-  const saveAuditDoc = useStore((s) => s.saveAuditDoc);
+  const mutateAuditDoc = useStore((s) => s.mutateAuditDoc);
   const loadSubmission = useStore((s) => s.loadSubmission);
+  const pushNotification = useStore((s) => s.pushNotification);
   const submissionStates = useStore((s) => s.submissions);
   const setAuditDirty = useStore((s) => s.setAuditDirty);
   const setAuditSaveHandler = useStore((s) => s.setAuditSaveHandler);
@@ -98,6 +102,7 @@ export default function DesignChangeSheet({ project, pkg, submission, pageNo, pa
   const [saving, setSaving] = useState(false);
   const [savedTick, setSavedTick] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [saveError, setSaveError] = useState('');
   // Reading the incoming materials is on demand — it opens real files and calls
   // the AI model, so it never runs just because the page was opened.
   const [reading, setReading] = useState(false);
@@ -172,17 +177,18 @@ export default function DesignChangeSheet({ project, pkg, submission, pageNo, pa
     const ok = await confirm({
       title: 'Reset this Design Change sheet?',
       message:
-        'The description, rows and references on this submission’s sheet are cleared, and it rebuilds from the Stage 1 incoming materials. Other submissions are untouched. This is written immediately.',
+        'The description, rows and references on this submission’s sheet are cleared, and it rebuilds from the Stage 1 incoming materials. Other submissions are untouched. Any signatures on it go too. This is written immediately.',
       confirmLabel: 'Reset sheet',
     });
     if (!ok) return;
     setSaving(true);
     try {
-      const next = dropSheet(docRef.current, pkgType, active);
-      await saveAuditDoc(project.id, 'designchange', next);
+      const next = await mutateAuditDoc(project.id, 'designchange', (raw) => dropSheet(normalizeDesignChanges(raw), pkgType, active));
       setDoc(normalizeDesignChanges(next));
       setDirty(false);
       setAuditDirty(false);
+    } catch (e) {
+      setSaveError(`Not reset. · 未能重設。(${e?.message || e})`);
     } finally {
       setSaving(false);
     }
@@ -190,23 +196,67 @@ export default function DesignChangeSheet({ project, pkg, submission, pageNo, pa
 
   const save = async () => {
     setSaving(true);
+    setSaveError('');
     try {
-      const next = putSheet(docRef.current, pkgType, active, sheetRef.current);
-      await saveAuditDoc(project.id, 'designchange', next);
+      const before = getSheet(docRef.current, pkgType, active);
+      const live = before && hasLiveSignature(before.signatures, designChangeFingerprint(before));
+      if (live && designChangeFingerprint(sheetRef.current) !== designChangeFingerprint(before)) {
+        const ok = await confirm({ title: 'Save and void the signatures?', message: VOID_WARNING, confirmLabel: 'Save and void' });
+        if (!ok) return false;
+      }
+      // On top of the stored document, keeping whatever has been signed since
+      // this page was opened.
+      const next = await mutateAuditDoc(project.id, 'designchange', (raw) => {
+        const cur = normalizeDesignChanges(raw);
+        const signatures = getSheet(cur, pkgType, active)?.signatures;
+        return putSheet(cur, pkgType, active, { ...sheetRef.current, ...(signatures ? { signatures } : {}) });
+      });
       setDoc(normalizeDesignChanges(next));
       setDirty(false);
       setAuditDirty(false);
       setSavedTick(true);
       setTimeout(() => setSavedTick(false), 2500);
+      return true;
+    } catch (e) {
+      pushNotification({ kind: 'system', title: 'Not saved', body: e?.message || String(e) });
+      setSaveError('Not saved — nothing was stored. Try again. · 未能儲存，請再試一次。');
+      return false;
     } finally {
       setSaving(false);
     }
   };
 
+  /** Sign or withdraw one slot, on top of the stored document. */
+  const signSlot = async (slot, sign, expected) => {
+    const { currentUser } = useStore.getState();
+    const seen = designChangeFingerprint(getSheet(docRef.current, pkgType, active));
+    const next = await mutateAuditDoc(project.id, 'designchange', (raw) => {
+      const cur = normalizeDesignChanges(raw);
+      const stored = getSheet(cur, pkgType, active);
+      const fp = designChangeFingerprint(stored);
+      if (!stored || (sign && fp !== seen)) {
+        throw new Error('This document was changed by someone else. Reload and check it before signing. · 文件已被他人修改，請重新載入並核對後再簽。');
+      }
+      const signatures = { ...(stored.signatures || {}) };
+      const old = signatures[slot];
+      delete signatures[slot];
+      if (sign) signatures[slot] = makeSignature({ by: currentUser, role, expected, fp });
+      return {
+        ...cur,
+        sheets: { ...cur.sheets, [pkgType]: { ...cur.sheets[pkgType], [active]: { ...stored, signatures } } },
+        signatureLog: [
+          ...(cur.signatureLog || []),
+          logEntry({ action: sign ? 'sign' : 'withdraw', target: `${pkgType}/${active}`, slot, by: currentUser, role, signature: signatures[slot] || old }),
+        ],
+      };
+    });
+    setDoc(normalizeDesignChanges(next));
+  };
+
   const touch = () => {
     setDirty(true);
     setAuditDirty(true);
-    setAuditSaveHandler(() => save);
+    setAuditSaveHandler(save);
   };
 
   /**
@@ -293,6 +343,13 @@ export default function DesignChangeSheet({ project, pkg, submission, pageNo, pa
   const dis = !editable;
   const dwgIssue = issueForSubmission(register?.sheets?.[pkgType], pkg.id, active);
   const calIssue = issueForSubmission(register?.sheets?.[REPORT_SHEET], pkg.id, active);
+  const savedSheet = getSheet(doc, pkgType, active);
+  const savedFp = designChangeFingerprint(savedSheet);
+  const signBlocked = !savedSheet?.savedAt
+    ? 'Save this sheet first. · 請先儲存。'
+    : dirty
+      ? 'Save your changes first. · 請先儲存改動。'
+      : '';
   const savedAlready = !!getSheet(doc, pkgType, active)?.savedAt;
 
   return (
@@ -325,6 +382,7 @@ export default function DesignChangeSheet({ project, pkg, submission, pageNo, pa
             </Button>
           )}
           {editable && <HelpTip topic="readWithAI" />}
+          {saveError && <span className="text-xs text-status-red">{saveError}</span>}
           {editable && (
             <Button size="sm" icon={saving ? Loader2 : Save} disabled={saving || reading} onClick={save}>
               {saving ? 'Saving…' : 'Save'}
@@ -581,14 +639,26 @@ export default function DesignChangeSheet({ project, pkg, submission, pageNo, pa
                    block is gone.) ----- */}
           <div className="mt-6 grid grid-cols-1 gap-4 border-t border-slate-300 pt-4 sm:grid-cols-3">
             {[
-              ['Prepared By', 'preparedBy', 'preparedDate', SIGNATORY_TITLES.prepared],
-              ['Reviewed By', 'reviewedBy', 'reviewedDate', SIGNATORY_TITLES.checked],
-              ['Approved By', 'approvedBy', 'approvedDate', SIGNATORY_TITLES.approved],
-            ].map(([label, nameKey, dateKey, title]) => (
+              ['Prepared By', 'preparedBy', 'preparedDate', SIGNATORY_TITLES.prepared, 'prepared'],
+              ['Reviewed By', 'reviewedBy', 'reviewedDate', SIGNATORY_TITLES.checked, 'checked'],
+              ['Approved By', 'approvedBy', 'approvedDate', SIGNATORY_TITLES.approved, 'approved'],
+            ].map(([label, nameKey, dateKey, title, slot]) => (
               <div key={nameKey} className="text-[12px]">
                 <p className="font-semibold">{label}</p>
-                {/* Deliberately empty: this is where the pen goes. */}
-                <div className="mt-1 h-14 border-b border-slate-500" />
+                {/* The signature given on screen. Unsigned, it prints as an
+                    empty box, so the pen still has its place. */}
+                <div className="mt-1 min-h-[4.5rem] border-b border-slate-500 pb-1">
+                  <SignSlot
+                    project={project}
+                    slot={slot}
+                    label={label}
+                    signatures={savedSheet?.signatures}
+                    fp={savedFp}
+                    blocked={signBlocked}
+                    printedName={sheet.signoff?.[nameKey]}
+                    onSign={signSlot}
+                  />
+                </div>
                 <input
                   className={clsx(cellInput, 'mt-1 font-medium')}
                   value={sheet.signoff?.[nameKey] || ''}

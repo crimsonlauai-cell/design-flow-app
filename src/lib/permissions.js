@@ -52,6 +52,9 @@ export const isDesignRole = (role) => role === ROLES.DESIGN || role === ROLES.AD
 /** Design Team Calendar: everyone except General. */
 export const canSeeCalendar = (role) => role !== ROLES.GENERAL;
 
+/** Unfinished audit paperwork: those who do it and those who sign it. */
+export const canSeeAuditReminder = (role) => [ROLES.DESIGN, ROLES.MANAGEMENT, ROLES.ADMIN].includes(role);
+
 /**
  * Whether the current user may edit/delete a given record.
  *

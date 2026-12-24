@@ -22,23 +22,95 @@
 export const HELP = {
   // ---- dashboard KPIs ----------------------------------------------------
   kpiActiveProjects: {
-    title: ['Active Projects', '進行中專案'],
+    title: ['Running Projects', '運作中專案'],
     what: [
-      'How many projects are open, and where their live submissions currently sit.',
-      '目前開啟中的專案數目，以及其進行中 submission 所處的階段分佈。',
+      'Projects that have not been marked completed.',
+      '尚未標記為「已完成」的專案數目。',
     ],
     body: [
       [
-        'The three boxes below split the submissions that have **not** concluded by the stage they are waiting in: Stage 1 internal design, Stage 2 with the consultant, Stage 3 with the authority.',
-        '下方三格按所處階段劃分**尚未結案**的 submission：Stage 1 為內部設計，Stage 2 為顧問審閱，Stage 3 為政府審批。',
+        'Click the figure to open the project list, and a project to see its submissions and the stage each is in. Completed projects sit at the end.',
+        '點按數字可展開專案清單，再點按專案可查看其 submission 及所處階段。已完成的專案排於最後。',
+      ],
+    ],
+  },
+
+  kpiRunningSubmissions: {
+    title: ['Running Submissions', '進行中 Submission'],
+    what: [
+      'Submissions without a final outcome, split by the stage they are in.',
+      '尚未有最終結果的 submission，按所處階段劃分。',
+    ],
+    body: [
+      [
+        'Stage 1 is internal design, Stage 2 is with the consultant, Stage 3 is with the authority. Click the figure to open the timeline.',
+        'Stage 1 為內部設計，Stage 2 為顧問審閱，Stage 3 為政府審批。點按數字可展開時間軸。',
+      ],
+    ],
+  },
+
+  timeline: {
+    title: ['Timeline', '時間軸'],
+    what: [
+      'One line per submission, from start to outcome, with a bar for each stage.',
+      '每份 submission 一行，由開始至結果，各階段以橫條表示。',
+    ],
+    body: [
+      [
+        'Click a submission to show its comments and replies. A filled dot is a comment, a ring is the first reply, and an orange line is a comment nobody has replied to. Click a mark to open that comment.',
+        '點按 submission 可顯示意見及回覆：實心點為意見，圓圈為首次回覆，橙色線為尚未回覆的意見。點按標記可直達該意見。',
       ],
       [
-        'A concluded submission is not counted here — it is no longer waiting on anyone. It appears under Concluded Submissions instead.',
-        '已結案的 submission 不計入此處，因其已無待辦事項，該數字改於「Concluded Submissions」呈現。',
+        'Marks that fall too close together are joined and show a number. Point at any bar or mark for its dates.',
+        '過於接近的標記會合併並顯示數量。將游標移至橫條或標記上，可查看日期。',
+      ],
+    ],
+    warn: [
+      'Stage 1 is measured from the Start Date. Without one, only the day Stage 1 was completed is shown.',
+      'Stage 1 由開始日期起計；未填開始日期者，只顯示 Stage 1 完成當日。',
+    ],
+  },
+
+  auditSignoff: {
+    title: ['ISO audit sign-off', 'ISO 審核文件簽署'],
+    what: [
+      'Which audit documents a submission needs, and when they count as done.',
+      '每份 submission 所需的審核文件，以及何時視作完成。',
+    ],
+    body: [
+      [
+        'Foundation, Pile Cap and ELS need the Checklist, the Design Change sheet and the Outgoing Register. Other packages need only the Outgoing Register.',
+        'Foundation、Pile Cap 及 ELS 須備 Checklist、Design Change 頁及 Outgoing Register；其他 package 只須 Outgoing Register。',
       ],
       [
-        'A large Stage 3 figure is normal: statutory review takes one to two months. A large Stage 1 or 2 figure is work sitting with us.',
-        'Stage 3 數字較大屬正常現象，法定審批需時一至兩個月；Stage 1 或 2 數字偏高，則代表工作積壓於我方。',
+        'The reminder starts when the submission goes to the authority, and clears once **Prepared By** is signed on every document. All three signatures are needed before the project can be marked completed.',
+        '提醒於入則後開始，所有文件的 **Prepared By** 簽妥後消失。專案標記為已完成前，三個簽名均須齊備。',
+      ],
+      [
+        'In the Outgoing Register each issue is signed separately. A drawing issue covers the report sent out with the same submission.',
+        'Outgoing Register 按每次 issue 分別簽署；圖則 issue 的簽署已涵蓋同一 submission 的報告。',
+      ],
+    ],
+    warn: [
+      'Changing a signed document voids its signatures. A printed name alone is not a signature.',
+      '修改已簽署的文件會令簽署失效。僅有姓名並不等於已簽署。',
+    ],
+  },
+
+  projectCompleted: {
+    title: ['Mark Project Completed', '標記專案已完成'],
+    what: [
+      'Moves the project to the end of the Dashboard and out of the running count.',
+      '將專案移至 Dashboard 最後，不再計入運作中。',
+    ],
+    body: [
+      [
+        'Available once every submission has its Stage 3 outcome and every audit document carries all three signatures. An outcome may be an Approval, a Disapproval or a Withdrawal.',
+        '須所有 submission 已有 Stage 3 結果，且所有審核文件的三個簽名齊備。結果包括批准、不批准或撤回。',
+      ],
+      [
+        'Nothing can be added to a completed project until it is reopened. Who completed or reopened it, and when, is kept.',
+        '已完成的專案須重新開啟方可新增內容。完成及重新開啟的人員與時間均會保留。',
       ],
     ],
   },
@@ -51,12 +123,12 @@ export const HELP = {
     ],
     body: [
       [
-        'Switch the period with **Month / Year / All**. The figure and the chart follow it: Month shows the last twelve months, Year and All show one bar per year.',
-        '可用 **Month / Year / All** 切換期間，數字與圖表一併變更：Month 顯示最近十二個月，Year 及 All 以年度為單位。',
+        'Switch the chart with **Month / Year**: Month shows the last twelve months, Year shows one bar per year.',
+        '可用 **Month / Year** 切換圖表：Month 顯示最近十二個月，Year 以年度為單位。',
       ],
       [
-        'A submission concluded in an earlier year is counted under Year or All, never under this month. A month with nothing concluded is drawn as empty rather than skipped.',
-        '於往年結案的 submission 計入 Year 或 All，不會出現在本月數字。並無結案的月份以空白柱顯示，不予略過。',
+        'A submission concluded in an earlier year is counted under Year, never under this month. A month with nothing concluded is drawn as empty rather than skipped.',
+        '於往年結案的 submission 計入 Year，不會出現在本月數字。並無結案的月份以空白柱顯示，不予略過。',
       ],
       [
         '**Concluded is not the same as Approved.** A Disapproval or a Withdraw also concludes a submission.',
@@ -755,7 +827,7 @@ export const HELP = {
         'Kin Wing 專案為 Wai Hon Man；DrilTech 專案為 Lam Hoi Fan (James)。',
       ],
     ],
-    body: [['Each document leaves room for a physical signature.', '每份文件均已預留實體簽名位置。']],
+    body: [['The names fill themselves in, but that is not a signature. Each person presses **Sign**, and the system records who signed and when.', '姓名由系統自動填入，但不等於已簽署。各簽署人須按 **Sign**，系統會記錄簽署人及時間。']],
   },
 
   printA4: {

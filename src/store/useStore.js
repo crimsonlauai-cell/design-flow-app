@@ -3,6 +3,7 @@ import { ROLES, OTHERS_PACKAGE } from '../models/schema';
 import { getStorage } from '../services/storage';
 import { readIdentity, writeIdentity, clearIdentity, joinRoster } from '../lib/identity';
 import { todayISO } from '../lib/dates';
+import { AUDIT_DOC_KEYS } from '../lib/auditStatus';
 
 // ---------------------------------------------------------------------------
 // Global store. Holds the current session (role), the in-app notification
@@ -71,7 +72,13 @@ function makePackageId(type, label) {
 function normalizePackagesDoc(data) {
   if (!data) return emptyPackagesDoc();
   if (Array.isArray(data.packages)) {
-    return { packages: data.packages, submissions: data.submissions || {}, retired: data.retired || {} };
+    return {
+      packages: data.packages,
+      submissions: data.submissions || {},
+      retired: data.retired || {},
+      closed: data.closed || null, // { at, by, role } once the project is marked completed
+      closedLog: data.closedLog || [], // every completion and reopening
+    };
   }
   const legacy = data.packages || {};
   return {
@@ -84,6 +91,9 @@ function normalizePackagesDoc(data) {
     submissions: legacy,
   };
 }
+
+const CLOSED_MESSAGE =
+  'This project is marked completed. Reopen it before adding anything. · 此項目已完成，請先重新開啟。';
 
 const stored = readIdentity();
 
@@ -269,8 +279,30 @@ export const useStore = create((set, get) => ({
     }
   },
 
+  /**
+   * Mark a project completed, or reopen it. Written on top of the stored
+   * document and allowed to fail loudly. Whether it MAY be completed is decided
+   * by lib/auditStatus completionBlockers, at the call site.
+   */
+  async setProjectClosed(projectId, closed) {
+    const key = `${projectId}/packages`;
+    const doc = normalizePackagesDoc(await getStorage().loadState(key));
+    const stamp = { at: new Date().toISOString(), by: get().currentUser, role: get().role };
+    const next = {
+      ...doc,
+      closed: closed ? stamp : null,
+      closedLog: [...(doc.closedLog || []), { action: closed ? 'completed' : 'reopened', ...stamp }],
+    };
+    await getStorage().saveState(key, next);
+    set((st) => ({
+      projectPackages: { ...st.projectPackages, [projectId]: next },
+      packagesLoaded: { ...st.packagesLoaded, [projectId]: true },
+    }));
+  },
+
   async addPackage(projectId, { type, name }) {
     const doc = get().projectPackages[projectId] || emptyPackagesDoc();
+    if (doc.closed) throw new Error(CLOSED_MESSAGE);
     const label = (type === OTHERS_PACKAGE ? name : type)?.trim();
     if (!label) throw new Error('A package name is required.');
     if (doc.packages.some((p) => p.name.toLowerCase() === label.toLowerCase())) {
@@ -363,6 +395,7 @@ export const useStore = create((set, get) => ({
       ...current,
       name,
       majorAmendment: patch.majorAmendment ?? current.majorAmendment,
+      startDate: patch.startDate ?? current.startDate ?? '',
       targetDraftDate: patch.targets?.targetDraftDate ?? current.targetDraftDate,
       targetApprovalDate: patch.targets?.targetApprovalDate ?? current.targetApprovalDate,
       externalDesigner: (patch.externalDesigner ?? current.externalDesigner ?? '').trim(),
@@ -437,13 +470,15 @@ export const useStore = create((set, get) => ({
     });
   },
 
-  async addSubmission(projectId, packageId, { name, majorAmendment = false, targets = {}, externalDesigner = '' }) {
+  async addSubmission(projectId, packageId, { name, majorAmendment = false, startDate = '', targets = {}, externalDesigner = '' }) {
     const doc = get().projectPackages[projectId] || emptyPackagesDoc();
+    if (doc.closed) throw new Error(CLOSED_MESSAGE);
     const list = doc.submissions[packageId] || [];
     const submission = {
       id: name.trim().replace(/\s+/g, '-'),
       name: name.trim(),
       majorAmendment,
+      startDate: startDate || todayISO(), // when design work began; the timeline's Stage 1
       targetDraftDate: targets.targetDraftDate || '',
       targetApprovalDate: targets.targetApprovalDate || '',
       externalDesigner: externalDesigner.trim(), // '' = none (default); optional free-text name otherwise
@@ -731,6 +766,42 @@ export const useStore = create((set, get) => ({
       console.error('Persist audit doc failed (kept in memory):', e);
     }
     return next;
+  },
+
+  /**
+   * Change an audit document on top of what is stored NOW, not what this tab
+   * read earlier. Three people sign the same document from three computers, so
+   * a stale copy written back whole would erase somebody's signature. Throws
+   * when it cannot read or write: a signature must never only look saved.
+   */
+  async mutateAuditDoc(projectId, docKey, fn) {
+    const key = `${projectId}/audit/${docKey}`;
+    const current = (await getStorage().loadState(key)) || {};
+    const next = { ...fn(current), savedAt: new Date().toISOString(), savedBy: get().currentUser };
+    await getStorage().saveState(key, next);
+    set((st) => ({ auditDocs: { ...st.auditDocs, [key]: next } }));
+    return next;
+  },
+
+  // Which projects' audit documents were read successfully. Until then nobody
+  // may be told that a document is unsigned.
+  auditLoaded: {},
+
+  /** The three audit documents of every project, in one request. */
+  async loadAuditDocs(projectIds) {
+    const ids = [...new Set(projectIds.filter(Boolean))];
+    if (!ids.length) return;
+    const keys = ids.flatMap((id) => AUDIT_DOC_KEYS.map((d) => `${id}/audit/${d}`));
+    try {
+      const found = await getStorage().loadStates(keys);
+      set((st) => ({
+        auditDocs: { ...st.auditDocs, ...Object.fromEntries(keys.map((k) => [k, found[k] || {}])) },
+        auditLoaded: { ...st.auditLoaded, ...Object.fromEntries(ids.map((id) => [id, true])) },
+      }));
+    } catch (e) {
+      console.error('Load audit documents failed:', e);
+      set((st) => ({ auditLoaded: { ...st.auditLoaded, ...Object.fromEntries(ids.map((id) => [id, false])) } }));
+    }
   },
 
   // Cross-cutting unsaved-changes state for audit pages. The active page reports

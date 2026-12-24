@@ -13,6 +13,16 @@ export const toISODate = (d) => format(typeof d === 'string' ? parseISO(d) : d, 
 /** Today's local calendar date as YYYY-MM-DD. */
 export const todayISO = () => toISODate(new Date());
 
+/**
+ * The local calendar date of an instant (an ISO timestamp, an email's Date
+ * header), or '' when it cannot be read as one.
+ */
+export const localDateOf = (instant) => {
+  if (!instant) return '';
+  const d = new Date(instant);
+  return Number.isNaN(d.getTime()) ? '' : toISODate(d);
+};
+
 /** Compact YYYYMMDD. */
 export const todayCompact = () => format(new Date(), 'yyyyMMdd');
 
