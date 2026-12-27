@@ -13,6 +13,7 @@ import {
   completionOf,
   dropSheet,
 } from '../../models/checklist';
+import { leaveAudit } from '../../lib/auditGuard';
 import { signatoriesFor, backfillSignatories } from '../../lib/signatories';
 import { checklistFingerprint } from '../../lib/auditStatus';
 import { hasLiveSignature, logEntry, makeSignature, VOID_WARNING } from '../../lib/signing';
@@ -42,7 +43,7 @@ export default function ChecklistSheet({ project, pkg, submissions = [], initial
   const setAuditDirty = useStore((s) => s.setAuditDirty);
   const setAuditSaveHandler = useStore((s) => s.setAuditSaveHandler);
   const pushNotification = useStore((s) => s.pushNotification);
-  const submissionStates = useStore((st) => st.submissions);
+  const loadSubmission = useStore((s) => s.loadSubmission);
 
   const pkgType = pkg.type;
   const template = CHECKLIST_TEMPLATES[pkgType];
@@ -86,11 +87,22 @@ export default function ChecklistSheet({ project, pkg, submissions = [], initial
     if (!submissions.some((s) => s.id === active)) setActive(submissions[0].id);
   }, [submissions, active]);
 
+  // The date issued to the authority comes from the submission itself, which is
+  // not loaded yet when this page is opened from the Dashboard.
+  const subState = useStore((s) => (active ? s.submissions[submissionKeyOf(project.id, pkg.id, active)] : null));
+  useEffect(() => {
+    if (active) loadSubmission(project.id, pkg.id, active);
+  }, [project.id, pkg.id, active, loadSubmission]);
+
+  const builtFor = useRef(null);
   // Rebuild the working sheet whenever the target submission or the doc changes.
   useEffect(() => {
-    if (!loaded || !active) return;
+    if (!loaded || !active || !subState) return;
+    // A late answer must not wipe what is being typed.
+    if (builtFor.current === active && dirtyRef.current) return;
     const sub = submissions.find((s) => s.id === active);
     if (!sub) return;
+    builtFor.current = active;
     const names = signatoriesFor(project);
     const built = buildSheet(doc, {
       pkgType,
@@ -101,8 +113,7 @@ export default function ChecklistSheet({ project, pkg, submissions = [], initial
       // The date this package was actually issued to the authority — the Stage 2
       // completion. It used to read a TARGET date, which quietly printed a plan
       // onto an audit form as though it were a fact.
-      issueDate:
-        submissionStates[submissionKeyOf(project.id, pkg.id, sub.id)]?.completion?.[2] || '',
+      issueDate: subState.completion?.[2] || '',
       signatories: names,
     });
     // Sheets saved before the names were derived still hold blanks; fill them.
@@ -112,7 +123,7 @@ export default function ChecklistSheet({ project, pkg, submissions = [], initial
     // flagging it would prompt "unsaved changes" merely for opening a page.
     // The names render every time regardless, and persist on the next save.
     setDirty(false);
-  }, [loaded, active, doc, pkgType, submissions, project]);
+  }, [loaded, active, doc, subState, pkgType, submissions, project]);
 
   // Nothing could clear a checklist before — a sheet filled against the wrong
   // submission had to be un-ticked by hand, item by item, across 96 rows.
@@ -253,7 +264,7 @@ export default function ChecklistSheet({ project, pkg, submissions = [], initial
             return (
               <button
                 key={s.id}
-                onClick={() => setActive(s.id)}
+                onClick={() => s.id !== active && leaveAudit(() => setActive(s.id))}
                 className={clsx(
                   'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition',
                   active === s.id ? 'bg-brand text-white' : 'bg-white/70 text-slate-600 hover:bg-white'

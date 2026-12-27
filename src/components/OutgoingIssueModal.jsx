@@ -182,6 +182,7 @@ export default function OutgoingIssueModal({ project, pkg, submission, records, 
                   ? {
                       ...r,
                       refNo: cover.refNo || r.refNo,
+                      revision: cover.revision || r.revision,
                       title: [cover.title, cover.submission && `(${cover.submission})`]
                         .filter(Boolean)
                         .join(' ') || r.title,

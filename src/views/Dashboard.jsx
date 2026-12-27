@@ -15,9 +15,9 @@ import { allSubmissions, dashboardMetrics } from '../lib/dashboardMetrics';
 import { auditDocsOf, auditDue, auditStatusOf } from '../lib/auditStatus';
 import { timelineRow } from '../lib/timeline';
 import { submissionStatus } from '../lib/submissionStatus';
+import { lastSubmittedDate } from '../lib/stageMachine';
 import { canSeeAuditReminder } from '../lib/permissions';
 import { daysRemaining } from '../lib/sla';
-import { STAGES } from '../models/schema';
 import { AuditDocLinks } from '../components/AuditReminder';
 import Timeline from '../components/Timeline';
 import { Badge } from '../components/ui';
@@ -270,7 +270,7 @@ export default function Dashboard() {
         .filter((r) => auditLoaded[r.project.id] && auditDue(r.state))
         .map((r) => ({ ...r, audit: auditStatusOf({ ...r, docs: auditDocsOf(auditDocs, r.project.id) }) }))
         .filter((r) => !r.audit.prepared)
-        .sort((a, b) => a.state.completion[STAGES.SUBMISSION].localeCompare(b.state.completion[STAGES.SUBMISSION])),
+        .sort((a, b) => lastSubmittedDate(a.state).localeCompare(lastSubmittedDate(b.state))),
     [rows, auditDocs, auditLoaded]
   );
 
@@ -361,7 +361,7 @@ export default function Dashboard() {
         >
           <ul className="-my-2 divide-y divide-slate-200/70">
             {audits.map((r) => {
-              const ago = -(daysRemaining(r.state.completion[STAGES.SUBMISSION]) ?? 0);
+              const ago = -(daysRemaining(lastSubmittedDate(r.state)) ?? 0);
               return (
                 <li key={r.key} className="flex flex-wrap items-center gap-x-6 gap-y-1 py-3">
                   <Link to={r.href} className="min-w-[15rem] py-0.5 text-sm font-semibold text-slate-800 hover:text-brand">

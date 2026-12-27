@@ -173,7 +173,13 @@ function parseCover(lines, pageHeight) {
     for (const l of titleLines) {
       const m = l.text.match(/^\((.+)\)$/);
       // "(1st Amendment)" on its own line names the submission, not the title.
+      const issued = l.text.match(ISSUE_LINE);
       if (m) out.submission = m[1].trim();
+      // "2026-11-24 (Rev.1)" is the issue, not part of the title.
+      else if (issued) {
+        out.date ||= issued[1];
+        out.revision = issued[2] || '';
+      }
       // The lot number closes the address block, so what came before it is the
       // client and the site — not the title. A big logo ("WSP") otherwise
       // passes for the site and pushes the whole address into the title.
@@ -185,6 +191,9 @@ function parseCover(lines, pageHeight) {
   }
   return out;
 }
+
+/** A date alone on its line, with or without the revision it carries. */
+const ISSUE_LINE = /^(\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[/.]\d{1,2}[/.]\d{4})\s*(?:\(?\s*Rev(?:ision)?\.?\s*([A-Z0-9]{1,3})\s*\)?)?$/i;
 
 const COVER_PROMPT = `This is the cover page of an engineering design report.
 Read it and reply ONLY as JSON with these keys, using "" for anything not present:

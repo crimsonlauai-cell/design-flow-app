@@ -14,6 +14,7 @@ import { REPORT_SHEET } from '../models/outgoingRegister';
 import { hasChecklist } from '../models/checklist';
 import { assemblePlan } from '../models/designChange';
 import HelpTip from '../components/HelpTip';
+import { leaveAudit, useAuditLeaveGuard } from '../lib/auditGuard';
 
 // ---------------------------------------------------------------------------
 // ISO 9001 audit document workspace for a project. The controlled document set
@@ -28,15 +29,18 @@ const AUDIT_DOCS = [
   { key: 'outgoing', title: 'Outgoing Register', icon: Send, ready: true },
 ];
 
+// An address naming no such document opens the first one, not a blank page.
+const knownDoc = (key) => (AUDIT_DOCS.some((d) => d.key === key) ? key : 'dqp');
+
 export default function AuditView() {
   const { projectId } = useParams();
+  useAuditLeaveGuard();
   const project = getProjectById(projectId);
-  const confirm = useStore((s) => s.confirm);
   const loadPackages = useStore((s) => s.loadPackages);
   const packagesDoc = useStore((s) => s.projectPackages[projectId]);
   const [params] = useSearchParams();
   // Deep link from a submission, e.g. …/audit?doc=checklist&pkg=Foundation&sub=…
-  const [selected, setSelected] = useState(() => params.get('doc') || 'dqp');
+  const [selected, setSelected] = useState(() => knownDoc(params.get('doc')));
   const [page, setPage] = useState(() => params.get('pkg') || 'cover');
   const wantSubmission = params.get('sub') || null;
 
@@ -54,7 +58,7 @@ export default function AuditView() {
     const key = `${doc}|${pg}`;
     if (!doc || key === appliedLink.current) return;
     appliedLink.current = key;
-    setSelected(doc);
+    setSelected(knownDoc(doc));
     if (pg) setPage(pg);
   }, [params]);
 
@@ -80,29 +84,6 @@ export default function AuditView() {
   const CHECKLIST_PAGES = CHECKLIST_PACKAGES.map((p) => ({ key: p.type, label: p.name, pkg: p }));
   const PAGES =
     selected === 'outgoing' ? OUTGOING_PAGES : selected === 'checklist' ? CHECKLIST_PAGES : DQP_PAGES;
-
-  // Guard any navigation away from the active audit page while it has unsaved
-  // changes: Save & continue / Discard / Cancel. The active page reports its
-  // dirty flag and save() to the store (see useAuditPage).
-  const guarded = async (go) => {
-    const { auditDirty, auditSaveHandler, setAuditDirty } = useStore.getState();
-    if (!auditDirty) return go();
-    const r = await confirm({
-      title: 'Unsaved changes',
-      message: 'This page has unsaved changes. Save them before leaving?',
-      confirmLabel: 'Save & continue',
-      thirdLabel: 'Discard',
-    });
-    if (r === true) {
-      // false = not saved (it failed, or the user kept the signatures): stay.
-      if (auditSaveHandler && (await auditSaveHandler()) === false) return undefined;
-      go();
-    } else if (r === 'third') {
-      setAuditDirty(false);
-      go();
-    }
-    // Cancel: stay put
-  };
 
   if (!project) {
     return (
@@ -168,7 +149,7 @@ export default function AuditView() {
             <button
               key={d.key}
               onClick={() =>
-                guarded(() => {
+                leaveAudit(() => {
                   setSelected(d.key);
                   if (d.key === 'outgoing') setPage(REPORT_SHEET);
                   else if (d.key === 'checklist') setPage(CHECKLIST_PAGES[0]?.key || null);
@@ -219,7 +200,7 @@ export default function AuditView() {
             {PAGES.map((pg) => (
               <button
                 key={pg.key}
-                onClick={() => guarded(() => setPage(pg.key))}
+                onClick={() => leaveAudit(() => setPage(pg.key))}
                 className={clsx(
                   'shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition',
                   page === pg.key

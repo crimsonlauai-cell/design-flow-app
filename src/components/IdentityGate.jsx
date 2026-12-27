@@ -38,8 +38,8 @@ export default function IdentityGate() {
   };
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-100 p-4">
-      <form onSubmit={submit} className="glass-strong w-full max-w-md rounded-2xl p-8">
+    <div className="fixed inset-0 z-[80] flex overflow-y-auto bg-slate-100 p-4">
+      <form onSubmit={submit} className="glass-strong m-auto w-full max-w-md rounded-2xl p-8">
         <div className="mb-6 flex items-center gap-3">
           <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-brand-light text-brand">
             <UserPlus className="h-5 w-5" />

@@ -5,6 +5,7 @@ import { useStore } from '../store/useStore';
 import { can, ACTIONS } from '../lib/permissions';
 import { countdownLabel, slaStatus, WARNING_DAYS } from '../lib/sla';
 import { submissionStatus } from '../lib/submissionStatus';
+import { lastSubmittedDate } from '../lib/stageMachine';
 import { Badge, Button, GlassCard, Input, Modal, TextArea } from './ui';
 
 // ---------------------------------------------------------------------------
@@ -96,7 +97,7 @@ export default function DeadlineTracker({ project, pkg, submission, state }) {
   const [modalOpen, setModalOpen] = useState(false);
 
   const deadline = state?.deadline || null;
-  const submittedDate = state?.completion?.[2] || null;
+  const submittedDate = lastSubmittedDate(state) || null;
   const { status, days } = slaStatus(deadline);
   const allowEdit = can(role, ACTIONS.EDIT_DEADLINE);
   const slaMonths = slaMonthsFor(submission);
@@ -192,7 +193,7 @@ export default function DeadlineTracker({ project, pkg, submission, state }) {
             <div className="mt-4 flex flex-wrap items-center gap-2 rounded-lg bg-emerald-50/80 p-3">
               <CheckCircle2 className="h-5 w-5 shrink-0 text-status-green" />
               <p className="text-xs text-slate-700">
-                Countdown stopped — this package was completed on <strong>{closedOn}</strong>.
+                Countdown stopped — this submission was concluded on <strong>{closedOn}</strong>.
               </p>
               <Badge tone={settled.tone}>{settled.label}</Badge>
               {withinDeadline !== null && (

@@ -172,7 +172,7 @@ export function unlockPageScroll() {
   saved = null;
 }
 
-export function Modal({ open, title, onClose, children, footer, width = 'max-w-lg', help }) {
+export function Modal({ open, title, onClose, children, footer, width = 'max-w-lg', help, viewOnly = false }) {
   // Freeze the page underneath while the dialog is up, WITHOUT moving it.
   // Without a freeze the wheel scrolls whichever of the two is under the
   // pointer, so a long dialog dragged the page behind it. See lockPageScroll.
@@ -181,6 +181,15 @@ export function Modal({ open, title, onClose, children, footer, width = 'max-w-l
     lockPageScroll();
     return unlockPageScroll;
   }, [open]);
+
+  // Nothing to lose in a dialog that only shows things, so Escape or a click
+  // beside it closes it. A form must not vanish on a stray click.
+  useEffect(() => {
+    if (!open || !viewOnly) return undefined;
+    const onKey = (e) => e.key === 'Escape' && onClose?.();
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open, viewOnly, onClose]);
 
   if (!open) return null;
   // Rendered into <body>, NOT where it was written. `position: fixed` stops
@@ -191,7 +200,10 @@ export function Modal({ open, title, onClose, children, footer, width = 'max-w-l
   // never reach the last rows. The Approval Register, with 28 drawing rows,
   // was where that finally showed.
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-sm">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-sm"
+      onClick={viewOnly ? (e) => e.target === e.currentTarget && onClose?.() : undefined}
+    >
       {/* Capped to the viewport with the BODY as the only scrolling part, so a
           long list (an extracted drawings set runs to 28+ rows) stays reachable
           and the header and footer buttons never scroll out of sight. */}
@@ -200,12 +212,12 @@ export function Modal({ open, title, onClose, children, footer, width = 'max-w-l
         aria-modal="true"
         aria-label={typeof title === 'string' ? title : undefined}
         className={clsx(
-          'glass-strong flex max-h-[calc(100vh-2rem)] w-full flex-col overflow-hidden rounded-2xl',
+          'glass-strong flex max-h-[calc(100dvh-2rem)] w-full flex-col overflow-hidden rounded-2xl',
           width
         )}
       >
-        <header className="flex shrink-0 items-center justify-between border-b border-white/60 px-6 py-4">
-          <h4 className="flex items-center gap-1.5 font-bold text-slate-800">
+        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-white/60 px-6 py-4">
+          <h4 className="flex min-w-0 items-center gap-1.5 break-words font-bold text-slate-800">
             {title}
             {help && <HelpTip topic={help} />}
           </h4>
@@ -213,7 +225,7 @@ export function Modal({ open, title, onClose, children, footer, width = 'max-w-l
             <button
               onClick={onClose}
               aria-label="Close dialog"
-              className="rounded-lg p-1 text-slate-500 transition hover:text-slate-700"
+              className="shrink-0 rounded-lg p-1 text-slate-500 transition hover:text-slate-700"
             >
               <X className="h-5 w-5" />
             </button>
@@ -221,7 +233,7 @@ export function Modal({ open, title, onClose, children, footer, width = 'max-w-l
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-5">{children}</div>
         {footer && (
-          <footer className="flex shrink-0 justify-end gap-3 border-t border-white/60 bg-white/40 px-6 py-4">
+          <footer className="flex shrink-0 flex-wrap justify-end gap-3 border-t border-white/60 bg-white/40 px-6 py-4">
             {footer}
           </footer>
         )}

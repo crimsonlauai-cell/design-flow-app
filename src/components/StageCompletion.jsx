@@ -35,6 +35,7 @@ export default function StageCompletion({ project, pkg, submission, stage, state
   const [note, setNote] = useState('');
   const [status, setStatus] = useState(APPROVAL_STATUSES[0]);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
 
   const meta = STAGE_META[stage];
   const complete = isStageComplete(state, stage);
@@ -53,6 +54,7 @@ export default function StageCompletion({ project, pkg, submission, stage, state
   const submit = async () => {
     if (!date) return;
     setBusy(true);
+    setError('');
     try {
       if (isApprovalStage) {
         const record = createApprovalRecord({
@@ -82,6 +84,8 @@ export default function StageCompletion({ project, pkg, submission, stage, state
         onCompleted?.(stage, date);
       }
       setNote('');
+    } catch (e) {
+      setError(e?.message || 'Not saved. Try again. · 未能儲存，請再試。');
     } finally {
       setBusy(false);
     }
@@ -188,6 +192,7 @@ export default function StageCompletion({ project, pkg, submission, stage, state
               {busy ? 'Recording…' : isApprovalStage ? 'Record Approval' : 'Record & Complete Stage'}
             </Button>
           </div>
+          {error && <p role="alert" className="mt-2 text-right text-xs text-status-red">{error}</p>}
         </>
       )}
     </GlassCard>

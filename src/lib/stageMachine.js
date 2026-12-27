@@ -1,4 +1,4 @@
-import { STAGES, STAGE_ORDER } from '../models/schema';
+import { RECORD_TYPES, STAGES, STAGE_ORDER } from '../models/schema';
 
 // ---------------------------------------------------------------------------
 // Stage gating. The three Stages are strictly sequential: a Stage only opens
@@ -15,6 +15,17 @@ export function isStageUnlocked(state, stage) {
   if (stage === STAGES.DESIGN) return true;
   const prev = STAGE_ORDER[STAGE_ORDER.indexOf(stage) - 1];
   return isStageComplete(state, prev);
+}
+
+/**
+ * When the submission now with the authority went in: the latest re-submission,
+ * else the Stage 2 date. The statutory deadline counts from this same day.
+ */
+export function lastSubmittedDate(state) {
+  const again = (state?.records || [])
+    .filter((r) => r.type === RECORD_TYPES.RESUBMISSION)
+    .sort((a, b) => +new Date(b.timestamp) - +new Date(a.timestamp))[0];
+  return again?.date || state?.completion?.[STAGES.SUBMISSION] || '';
 }
 
 /** The earliest Stage that has not yet been completed. */

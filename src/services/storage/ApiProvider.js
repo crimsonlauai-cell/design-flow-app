@@ -30,6 +30,8 @@ http.interceptors.response.use(undefined, async (e) => {
 
 /** The API answers {status:'error', message}; surface that, not "Request failed with status code 502". */
 function reason(e) {
+  // From the proxy in front of the API, not from the API, so it has no message.
+  if (e?.response?.status === 413) return 'the file is larger than this server accepts (檔案超過伺服器的上載上限)';
   return e?.response?.data?.message || e?.message || String(e);
 }
 

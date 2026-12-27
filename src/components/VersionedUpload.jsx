@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { FileText, PenLine, UploadCloud, Loader2, Clock, Save, X, Check } from 'lucide-react';
 import { DOC_TYPES, RECORD_TYPES, createVersionRecord } from '../models/schema';
 import { useStore, submissionKeyOf } from '../store/useStore';
@@ -280,6 +280,7 @@ export default function VersionedUpload({
   block = 'submission',
   dateLabel = 'Key date',
   help,
+  onPending, // told how many chosen files are not saved yet
 }) {
   const role = useStore((s) => s.role);
   const currentUser = useStore((s) => s.currentUser);
@@ -343,6 +344,10 @@ export default function VersionedUpload({
     });
 
   const pending = slots.filter((sl) => staged[sl.docType]?.file);
+  const pendingCount = pending.length;
+  useEffect(() => {
+    onPending?.(pendingCount);
+  }, [pendingCount, onPending]);
 
   const save = async () => {
     setSaving(true);

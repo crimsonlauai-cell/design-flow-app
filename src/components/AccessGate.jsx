@@ -113,8 +113,9 @@ export default function AccessGate({ children }) {
           role="dialog"
           aria-modal="true"
           aria-label="Site password"
-          className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-100 p-4"
+          className="fixed inset-0 z-[90] flex overflow-y-auto bg-slate-100 p-4"
         >
+          <div className="m-auto flex w-full justify-center">
           {state === 'checking' && <Loader2 className="h-6 w-6 animate-spin text-brand" aria-label="Loading" />}
           {state === 'locked' && <PasswordScreen again={wasOpen} onOpen={open} />}
           {state === 'down' && (
@@ -131,6 +132,7 @@ export default function AccessGate({ children }) {
               </Button>
             </div>
           )}
+          </div>
         </div>
       )}
     </>

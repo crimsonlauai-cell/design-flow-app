@@ -17,7 +17,8 @@ import clsx from 'clsx';
 import { STAGES, STAGE_META, STAGE_ORDER, AUTHORITIES } from '../models/schema';
 import { getProjectById } from '../data/mockProjects';
 import { useStore, submissionKeyOf } from '../store/useStore';
-import { currentStageOf, isStageUnlocked, stageStatus } from '../lib/stageMachine';
+import { isStageUnlocked, currentStageOf, lastSubmittedDate, stageStatus } from '../lib/stageMachine';
+import { submissionStatus } from '../lib/submissionStatus';
 import { computeStatutoryDeadline } from '../lib/sla';
 import { can, ACTIONS } from '../lib/permissions';
 import IncomingMaterials from '../components/IncomingMaterials';
@@ -268,7 +269,16 @@ function AuthoritySelector({ project, pkg, submission, state }) {
   );
 }
 
+/**
+ * One page per submission. Without the key, going straight from one submission
+ * to another kept the first one's open stage and its chosen, unsaved files.
+ */
 export default function SubmissionView() {
+  const { projectId, packageId, submissionId } = useParams();
+  return <SubmissionPage key={submissionKeyOf(projectId, packageId, submissionId)} />;
+}
+
+function SubmissionPage() {
   const { projectId, packageId, submissionId } = useParams();
   const project = getProjectById(projectId);
 
@@ -333,6 +343,8 @@ export default function SubmissionView() {
   }
 
   const submission = submissionMeta;
+  // Named by its outcome: a disapproval must not read as a green "Completed".
+  const status = submissionStatus(state, unreadable);
   // Records flagged for cleanup by the old soft-delete (before 2026-12-18) stay
   // hidden; deletes are permanent now, so nothing new is flagged. One filter keeps
   // every downstream component (and all derived version/comment lists) consistent.
@@ -403,9 +415,7 @@ export default function SubmissionView() {
             {project.name} · {pkg.name}
           </p>
         </div>
-        <Badge tone={state.completion?.[3] ? 'green' : 'blue'}>
-          {state.completion?.[3] ? 'Completed' : `Stage ${currentStageOf(state)} in progress`}
-        </Badge>
+        <Badge tone={status.tone}>{status.label}</Badge>
       </div>
 
       {unreadable && (
@@ -572,10 +582,10 @@ export default function SubmissionView() {
                 title="Submitted to Authority"
                 subtitle={
                   state.completion?.[2]
-                    ? `The Reviewed Submission submitted to the authority on ${state.completion[2]}.`
+                    ? `The Reviewed Submission submitted to the authority on ${lastSubmittedDate(state)}.`
                     : 'The latest Reviewed Submission from Stage 2.'
                 }
-                badge="Under Authority Review"
+                badge={status.done ? undefined : 'Under Authority Review'}
                 help="submittedToAuthority"
                 reportLabel="Reviewed Report"
                 drawingsLabel="Reviewed Drawings"

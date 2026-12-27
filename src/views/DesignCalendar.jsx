@@ -16,6 +16,7 @@ import {
 } from 'date-fns';
 import { mockProjects } from '../data/mockProjects';
 import { useStore } from '../store/useStore';
+import { Modal } from '../components/ui';
 import { calendarEvents, KIND_LIST } from '../lib/calendarEvents';
 import { toISODate, todayISO } from '../lib/dates';
 import { daysRemaining } from '../lib/sla';
@@ -322,22 +323,25 @@ export default function DesignCalendar() {
       </div>
 
       {openDay && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/20 p-4" onClick={() => setOpenDay(null)}>
-          <div className="glass-strong w-full max-w-md rounded-2xl p-5" onClick={(e) => e.stopPropagation()}>
-            <h3 className="mb-3 font-bold text-slate-800">{format(parseISO(openDay), 'EEEE, d MMMM yyyy')}</h3>
-            <div className="space-y-1.5">
-              {dayEvents.map((ev) => (
-                <div key={ev.id}>
-                  <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-                    {ev.kind.zh} · {ev.kind.label}
-                    {ev.detail ? ` · ${ev.detail}` : ''}
-                  </div>
-                  <EventChip ev={ev} />
+        <Modal
+          open
+          viewOnly
+          title={format(parseISO(openDay), 'EEEE, d MMMM yyyy')}
+          onClose={() => setOpenDay(null)}
+          width="max-w-md"
+        >
+          <div className="space-y-1.5">
+            {dayEvents.map((ev) => (
+              <div key={ev.id}>
+                <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                  {ev.kind.zh} · {ev.kind.label}
+                  {ev.detail ? ` · ${ev.detail}` : ''}
                 </div>
-              ))}
-            </div>
+                <EventChip ev={ev} />
+              </div>
+            ))}
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

@@ -133,7 +133,8 @@ export function dropSheet(doc, pkgType, submissionId) {
 export function completionOf(pkgType, sheet) {
   const entries = entriesOf(pkgType);
   const done = entries.filter((e) =>
-    e.text ? String(sheet?.texts?.[e.id] || '').trim() : !!sheet?.ticks?.[e.id]
+    // An "Others" line has a box and a text field; either one answers it.
+    !!sheet?.ticks?.[e.id] || (e.text && !!String(sheet?.texts?.[e.id] || '').trim())
   ).length;
   return { done, total: entries.length };
 }
