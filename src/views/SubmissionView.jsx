@@ -450,7 +450,7 @@ function SubmissionPage() {
                 records={records}
                 title="Draft Design"
                 help="draftDesign"
-                subtitle="Internal draft for review (Stage1_Draft* on Drive). Report and Drawings upload separately."
+                subtitle="Internal draft for review (Stage1_Draft* on Nextcloud). Report and Drawings upload separately."
                 versionPrefix="D"
                 versionStart={0}
                 block="draft"
@@ -474,7 +474,7 @@ function SubmissionPage() {
                 records={records}
                 title="Submission Design"
                 help="submissionDesign"
-                subtitle="The issue that goes out to the consultant (Stage1_Sub* on Drive). Internal Review may still cycle against it."
+                subtitle="The issue that goes out to the consultant (Stage1_Sub* on Nextcloud). Internal Review may still cycle against it."
                 versionPrefix="SD"
                 versionStart={1}
                 block="submission"

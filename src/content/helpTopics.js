@@ -320,8 +320,8 @@ export const HELP = {
         '儲存前，檔案僅屬暫存狀態，畫面會以虛線框及琥珀色「Not saved yet」標示。',
       ],
       [
-        'If you picked the wrong file, just remove it. Nothing is left behind in Google Drive or in the record.',
-        '如選錯檔案，直接移除即可，不會在 Google Drive 或紀錄中留下任何痕跡。',
+        'If you picked the wrong file, just remove it. Nothing is left behind in Nextcloud or in the record.',
+        '如選錯檔案，直接移除即可，不會在 Nextcloud 或紀錄中留下任何痕跡。',
       ],
     ],
   },

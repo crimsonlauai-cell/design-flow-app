@@ -15,7 +15,7 @@ import { Loader2 } from 'lucide-react';
 const LABEL = {
   reading: ['Preparing', '準備中'],
   uploading: ['Uploading', '上傳中'],
-  waiting: ['Drive is not answering — waiting to retry', 'Drive 未有回應，等候重試'],
+  waiting: ['Nextcloud is not answering — waiting to retry', 'Nextcloud 未有回應，等候重試'],
 };
 
 export default function UploadProgress({ progress, className }) {

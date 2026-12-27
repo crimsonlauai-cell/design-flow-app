@@ -259,9 +259,9 @@ function EditSubmissionModal({ open, onClose, pkg, submission, existingNames = [
       {renamed && hasRecords && (
         <p className="-mt-3 mb-4 rounded-lg bg-amber-50 p-3 text-xs text-amber-800">
           Renaming keeps every record and upload attached to this submission, but future uploads go
-          to a Drive folder named after the NEW name. Files already uploaded stay where they are.
+          to a Nextcloud folder named after the NEW name. Files already uploaded stay where they are.
           <br />
-          更名不影響已有紀錄及檔案，惟日後上傳會存入以新名稱命名的 Drive 資料夾，原有檔案位置不變。
+          更名不影響已有紀錄及檔案，惟日後上傳會存入以新名稱命名的 Nextcloud 資料夾，原有檔案位置不變。
         </p>
       )}
 
