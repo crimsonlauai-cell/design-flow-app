@@ -15,9 +15,9 @@ const http = axios.create({ baseURL: API_BASE, timeout: 30000 });
 http.interceptors.response.use(undefined, async (e) => {
   let body = e?.response?.data;
   // A file is fetched as bytes, so its error answer arrives as bytes too.
-  if (body instanceof ArrayBuffer) {
+  if (body instanceof ArrayBuffer || body instanceof Blob) {
     try {
-      body = JSON.parse(new TextDecoder().decode(body));
+      body = JSON.parse(await new Response(body).text());
       e.response.data = body;
     } catch {
       /* not ours: leave it */
@@ -90,6 +90,26 @@ export class ApiProvider extends StorageProvider {
       };
     } catch (e) {
       throw new Error(`Could not fetch the file: ${reason(e)}`);
+    }
+  }
+
+  /**
+   * A stored PDF as a Blob, reporting bytes as they arrive (`total` is 0 when
+   * the server did not say). Typed as PDF whatever the server answered: the
+   * viewer shows it on our own origin, where an HTML file could run scripts.
+   */
+  async fetchPdfBlob(ref, { onProgress, signal } = {}) {
+    try {
+      const res = await http.get(ref, {
+        baseURL: '',
+        responseType: 'blob',
+        timeout: 0,
+        signal,
+        onDownloadProgress: (e) => onProgress?.({ loaded: e.loaded, total: e.total || 0 }),
+      });
+      return new Blob([res.data], { type: 'application/pdf' });
+    } catch (e) {
+      throw new Error(`Could not open the file: ${reason(e)}`);
     }
   }
 

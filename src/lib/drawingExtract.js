@@ -361,8 +361,19 @@ async function visionReadPage(page, { preferredRegion, preferredAngle, samples =
     for (const deg of angles) {
       const hit = await voteOverRegions(raster, regions, samples, deg, signal);
       if (!hit) continue;
-      if (hit.agreement === hit.samples) return { ...hit, angle: deg };
-      if (!best || hit.agreement > best.agreement) best = { ...hit, angle: deg };
+      // Unanimous means every sample asked for, not every sample that answered:
+      // an upside-down sheet once gave one stray reading out of three, was
+      // counted as 1/1, and "3/4071/18" from the project notes went in as the
+      // drawing number.
+      //
+      // The revision has to be unanimous too. The model can make out a big
+      // sheet number sideways, so an upright sheet it was told to turn 270 read
+      // "HP-01" three times out of three — with a revision of "A", "4096" or
+      // nothing. That wobble is the sign of a wrong angle.
+      if (hit.agreement === samples && hit.revisionAgreement === samples) return { ...hit, angle: deg };
+      const better = !best || hit.agreement > best.agreement ||
+        (hit.agreement === best.agreement && hit.revisionAgreement > best.revisionAgreement);
+      if (better) best = { ...hit, angle: deg };
     }
     return best;
   } finally {
@@ -415,13 +426,58 @@ async function voteOverRegions(raster, ordered, samples, deg, signal) {
       if (next) votes.push(next);
     }
 
-    const tally = new Map();
-    for (const v of votes) {
-      const key = `${v.drawingNo} ${v.drawingTitle}`;
-      tally.set(key, [(tally.get(key)?.[0] || 0) + 1, v]);
-    }
-    const [count, winner] = [...tally.values()].sort((a, b) => b[0] - a[0])[0];
-    return { ...winner, region, agreement: count, samples: votes.length };
+    return { ...countVotes(votes, samples), region };
+  }
+  return null;
+}
+
+/**
+ * "", "-", "–" and "nil" all say the same thing: no revision yet. So does a
+ * long run of digits: that is the job number from the box above ("4096").
+ */
+const normRevision = (s) => {
+  const v = String(s || '').trim().toUpperCase();
+  return !v || /^\d{4,}$/.test(v) || /^([-–—_.]+|NIL|N\/A)$/.test(v) ? '-' : v;
+};
+
+/**
+ * Settle several readings of one title block.
+ *
+ * Number and title are voted on together. The revision is voted on SEPARATELY,
+ * among the readings that got the winning number: a blank revision box was read
+ * as "1" in half the runs of one hoarding sheet and still showed 3/3, because
+ * only number and title were being compared.
+ *
+ * With no majority the revision is left blank: an empty box to fill in is
+ * noticed, an invented letter is not.
+ */
+function countVotes(votes, samples) {
+  const top = (list, keyOf) => {
+    const groups = new Map();
+    for (const v of list) groups.set(keyOf(v), [...(groups.get(keyOf(v)) || []), v]);
+    return [...groups.values()].sort((a, b) => b.length - a.length)[0];
+  };
+  const same = top(votes, (v) => `${v.drawingNo} ${v.drawingTitle}`);
+  const sameRev = top(same, (v) => normRevision(v.revision));
+  const settled = sameRev.length * 2 > same.length;
+  return {
+    ...sameRev[0],
+    revision: settled ? normRevision(sameRev[0].revision) : '-',
+    agreement: same.length,
+    revisionAgreement: sameRev.length,
+    revisionVotes: [...new Set(same.map((v) => normRevision(v.revision)))],
+    samples,
+  };
+}
+
+/** What the reviewer is told about a reading made by sight. */
+function describeReading(hit, what) {
+  const { agreement, revisionAgreement, revisionVotes, samples } = hit;
+  if (agreement < samples) {
+    return `${what}, and the reading was unstable (${agreement}/${samples}) — check carefully`;
+  }
+  if (revisionAgreement < agreement) {
+    return `Revision is uncertain: read as ${revisionVotes.map((r) => `"${r}"`).join(' and ')} — check it against the sheet`;
   }
   return null;
 }
@@ -515,12 +571,13 @@ export async function extractDrawingsSmart(data, { onProgress, vision = true, si
         if (row.revisionMissing) row.revision = hit.revision || '-';
         row.source = 'vision';
         row.angle = hit.angle;
-        row.agreement = `${hit.agreement}/${hit.samples}`;
+        // The revision counts only where it came from the image too.
+        const seen = row.revisionMissing ? hit : { ...hit, revisionAgreement: hit.agreement };
+        row.agreement = `${seen.revisionAgreement}/${hit.samples}`;
         row.needsReview = true;
         row.reviewReason =
-          hit.agreement === hit.samples
-            ? 'Drawing number read from the image (it is not text in this PDF) — please confirm'
-            : `Drawing number read from the image, and the reading was unstable (${hit.agreement}/${hit.samples}) — check carefully`;
+          describeReading(seen, 'Drawing number read from the image') ||
+          'Drawing number read from the image (it is not text in this PDF) — please confirm';
       } else if (hit) {
         preferredRegion = hit.region;
         preferredAngle = hit.angle;
@@ -529,13 +586,11 @@ export async function extractDrawingsSmart(data, { onProgress, vision = true, si
         row.revision = hit.revision || '-';
         row.source = 'vision';
         row.angle = hit.angle;
-        row.agreement = `${hit.agreement}/${hit.samples}`;
+        row.agreement = `${hit.revisionAgreement}/${hit.samples}`;
         // Read by sight, so a human confirms before this reaches a register.
         row.needsReview = true;
         row.reviewReason =
-          hit.agreement === hit.samples
-            ? 'Read from the image — please confirm against the sheet'
-            : `Read from the image, and the reading was unstable (${hit.agreement}/${hit.samples}) — check carefully`;
+          describeReading(hit, 'Read from the image') || 'Read from the image — please confirm against the sheet';
       } else {
         row.needsReview = true;
         row.reviewReason = row.reviewReason || 'No title block could be found on this page';
@@ -549,4 +604,4 @@ export async function extractDrawingsSmart(data, { onProgress, vision = true, si
   return { rows, usedVision, modelMissing };
 }
 
-export const __test = { toLines, findLabels, valueFor, itemsOf, plausibleNo, flagPrefixOutliers, REGIONS };
+export const __test = { toLines, findLabels, valueFor, itemsOf, plausibleNo, flagPrefixOutliers, countVotes, describeReading, REGIONS };

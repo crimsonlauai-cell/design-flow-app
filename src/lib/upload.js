@@ -54,16 +54,27 @@ export function canPreview(fileName) {
   return /\.pdf$/i.test(String(fileName || '').split('?')[0]);
 }
 
+const isStoredFile = (ref) => String(ref).startsWith('/designapi/files?');
+
 /**
- * Open a stored document for READING. A PDF opens in a new tab, in the
- * browser's own viewer — the API serves it "inline", as the Drive viewer did
- * before. Anything a tab cannot show (Word, Excel, …) is downloaded instead.
+ * Open a stored document for READING. A PDF opens in a new tab through our
+ * own page (views/PdfTab), which shows the download's progress and then hands
+ * over to the browser's viewer. Opened directly, a 30 MB scanned set showed
+ * blank white pages until it had all arrived, and was taken for an empty file.
+ * Anything a tab cannot show (Word, Excel, …) is downloaded instead.
  */
 export function openDocument(ref, fileName) {
   if (!ref) return undefined;
-  const servedByUs = String(ref).startsWith('/designapi/files?');
-  if (/^https?:\/\//i.test(ref) || (servedByUs && canPreview(fileName || ref))) {
+  if (/^https?:\/\//i.test(ref)) {
     window.open(ref, '_blank', 'noopener');
+    return undefined;
+  }
+  if (isStoredFile(ref) && canPreview(fileName || ref)) {
+    // Some phones have no built-in PDF viewer to embed; let them handle the file.
+    const url = navigator.pdfViewerEnabled === false
+      ? ref
+      : `${window.location.pathname}#/open?${new URLSearchParams({ file: ref, name: fileName || '' })}`;
+    window.open(url, '_blank', 'noopener');
     return undefined;
   }
   return downloadDocument(ref, fileName);
